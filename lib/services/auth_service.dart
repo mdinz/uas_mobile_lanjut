@@ -1,91 +1,125 @@
-
+import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 
-import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/user_model.dart';
+import 'preference_service.dart';
+
+class AuthException implements Exception {
+  const AuthException(this.message, {this.statusCode});
+
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() => message;
+}
+
 class AuthService {
-  static String _hashPassword(String password, String salt) {
-    return sha256.convert(
-      utf8.encode('$salt:$password'),
-    ).toString();
-  }
+  static const String _baseUrl = 'https://dummyjson.com';
+  static const Duration _requestTimeout = Duration(seconds: 15);
 
-  static Future<bool> register({
-    required String name,
-    required String email,
+  static Future<String> login({
+    required String username,
     required String password,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-
-    final existingEmail = prefs.getString('registeredEmail');
-
-    if (existingEmail != null) {
-      if (existingEmail.toLowerCase() == email.toLowerCase()) {
-        return false;
-      }
-    }
-
-    final random = Random.secure();
-    final salt = List.generate(
-      16,
-      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ).join();
-
-    await prefs.setString('registeredName', name);
-    await prefs.setString('registeredEmail', email.trim());
-    await prefs.setString('passwordSalt', salt);
-    await prefs.setString(
-      'passwordHash',
-      _hashPassword(password, salt),
+    final response = await _send(
+      http.post(
+        Uri.parse('$_baseUrl/auth/login'),
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode({'username': username, 'password': password}),
+      ),
     );
-
-    return true;
+    final data = _decodeResponse(response, operation: 'Login');
+    final accessToken = data['accessToken'];
+    if (accessToken is! String || accessToken.isEmpty) {
+      throw AuthException(
+        'Respons login tidak berisi access token yang valid.',
+        statusCode: response.statusCode,
+      );
+    }
+    return accessToken;
   }
 
-  static Future<bool> login({
-    required String email,
-    required String password,
-  }) async {
-    final prefs = await SharedPreferences.getInstance();
+  static Future<UserModel> getCurrentUser(String accessToken) async {
+    final response = await _send(
+      http.get(
+        Uri.parse('$_baseUrl/auth/me'),
+        headers: {
+          'Authorization': 'Bearer $accessToken',
+          'Content-Type': 'application/json',
+        },
+      ),
+    );
+    final data = _decodeResponse(response, operation: 'Validasi sesi');
+    try {
+      return UserModel.fromJson(data);
+    } on FormatException catch (error) {
+      throw AuthException(error.message, statusCode: response.statusCode);
+    }
+  }
 
-    final registeredEmail = prefs.getString('registeredEmail');
-    final salt = prefs.getString('passwordSalt');
-    final savedHash = prefs.getString('passwordHash');
-
-    if (registeredEmail == null || salt == null || savedHash == null) {
-      return false;
+  static Map<String, dynamic> _decodeResponse(
+    http.Response response, {
+    required String operation,
+  }) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw AuthException(
+        'Respons $operation dari server tidak valid.',
+        statusCode: response.statusCode,
+      );
     }
 
-    if (registeredEmail.toLowerCase() != email.trim().toLowerCase()) {
-      return false;
+    if (decoded is! Map<String, dynamic>) {
+      throw AuthException(
+        'Respons $operation dari server tidak valid.',
+        statusCode: response.statusCode,
+      );
     }
 
-    if (_hashPassword(password, salt) != savedHash) {
-      return false;
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded['message'];
+      throw AuthException(
+        message is String && message.isNotEmpty
+            ? message
+            : '$operation gagal (${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
     }
 
-    await prefs.setBool('isLoggedIn', true);
+    return decoded;
+  }
 
-    return true;
+  static Future<http.Response> _send(Future<http.Response> request) async {
+    try {
+      return await request.timeout(_requestTimeout);
+    } on http.ClientException catch (error) {
+      throw AuthException(
+        'Tidak dapat terhubung ke DummyJSON: ${error.message}',
+      );
+    } on TimeoutException {
+      throw const AuthException('Koneksi ke DummyJSON melewati batas waktu.');
+    }
   }
 
   static Future<void> logout() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    await prefs.setBool('isLoggedIn', false);
+    await PreferenceService.removeAccessToken();
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setBool('isLoggedIn', false);
   }
 
   static Future<String?> getUserEmail() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    return prefs.getString('registeredEmail');
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.getString('registeredEmail');
   }
 
   static Future<String?> getUserName() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    return prefs.getString('registeredName');
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.getString('registeredName');
   }
 }

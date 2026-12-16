@@ -5,7 +5,8 @@ import '../models/task.dart';
 
 class TaskFormScreen extends StatefulWidget {
   final Task? task;
-  const TaskFormScreen({super.key, this.task});
+  final int userId;
+  const TaskFormScreen({super.key, this.task, this.userId = 1});
 
   @override
   State<TaskFormScreen> createState() => _TaskFormScreenState();
@@ -60,6 +61,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
             title: _titleController.text.trim(),
             note: _noteController.text.trim(),
             dueDate: _dueDate,
+            userId: widget.userId,
           );
 
     Navigator.pop(context, task);

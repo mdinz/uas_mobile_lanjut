@@ -21,8 +21,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<Task> _tasks = [];
   String _userName = '';
+  String _userRole = 'user';
+  int _userId = 1;
+  String? _accessToken;
   bool _loading = true;
   TaskFilter _filter = TaskFilter.all;
+
+  bool get _isAdmin => _userRole.toLowerCase() == 'admin';
 
   @override
   void initState() {
@@ -31,17 +36,72 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _init() async {
-    final name = await AuthService.getUserName();
-    final tasks = await TaskService.loadTasks();
-    if (!mounted) return;
-    setState(() {
-      _userName = name ?? 'User';
-      _tasks = tasks;
-      _loading = false;
-    });
+    setState(() => _loading = true);
+
+    String name = 'User';
+    String role = 'user';
+    int userId = 1;
+    String? token;
+
+    try {
+      token = await TaskService.getAccessToken();
+      if (token != null && token.isNotEmpty) {
+        final me = await TaskService.fetchCurrentUser(token);
+        if (me != null) {
+          userId = (me['id'] as num?)?.toInt() ?? 1;
+          role = (me['role'] as String?) ?? 'user';
+          final first = (me['firstName'] as String?) ?? '';
+          final last = (me['lastName'] as String?) ?? '';
+          final fullName = '$first $last'.trim();
+          name = fullName.isNotEmpty
+              ? fullName
+              : ((me['username'] as String?) ?? 'User');
+        }
+      } else {
+        name = (await AuthService.getUserName()) ?? 'User';
+      }
+
+      final tasks = await TaskService.fetchTodos(
+        userId: userId,
+        isAdmin: role.toLowerCase() == 'admin',
+        accessToken: token,
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _accessToken = token;
+        _userId = userId;
+        _userRole = role;
+        _userName = name;
+        _tasks = tasks;
+        _loading = false;
+      });
+    } catch (e) {
+      final cached = await TaskService.loadTasks();
+      if (!mounted) return;
+      setState(() {
+        _accessToken = token;
+        _userId = userId;
+        _userRole = role;
+        _userName = name;
+        _tasks = cached;
+        _loading = false;
+      });
+      _showSnack('Gagal memuat API, menampilkan cache lokal.');
+    }
   }
 
   Future<void> _persist() => TaskService.saveTasks(_tasks);
+
+  void _showSnack(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? Colors.red : null,
+      ),
+    );
+  }
 
   List<Task> get _visibleTasks {
     final list = _tasks.where((t) {
@@ -86,37 +146,67 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openPage(String route) async {
     await Navigator.pushNamed(context, route);
     if (!mounted) return;
-    // Muat ulang karena task bisa berubah dari halaman lain.
-    final tasks = await TaskService.loadTasks();
-    if (!mounted) return;
-    setState(() => _tasks = tasks);
+    await _init();
   }
 
   Future<void> _openTaskForm({Task? task}) async {
     final result = await Navigator.push<Task>(
       context,
-      MaterialPageRoute(builder: (_) => TaskFormScreen(task: task)),
+      MaterialPageRoute(
+        builder: (_) => TaskFormScreen(task: task, userId: _userId),
+      ),
     );
 
     if (result == null) return;
 
-    setState(() {
-      final index = _tasks.indexWhere((t) => t.id == result.id);
-      if (index >= 0) {
-        _tasks[index] = result;
+    try {
+      if (task == null) {
+        final created = await TaskService.addTodo(
+          task: result,
+          accessToken: _accessToken,
+        );
+        if (!mounted) return;
+        setState(() => _tasks.insert(0, created));
+        _showSnack('Todo ditambahkan ke DummyJSON');
       } else {
-        _tasks.add(result);
+        final updated = await TaskService.updateTodo(
+          task: result,
+          accessToken: _accessToken,
+        );
+        if (!mounted) return;
+        setState(() {
+          final index = _tasks.indexWhere((t) => t.id == result.id);
+          if (index >= 0) _tasks[index] = updated;
+        });
+        _showSnack('Todo diperbarui');
       }
-    });
-    await _persist();
+      await _persist();
+    } catch (e) {
+      _showSnack('Gagal menyimpan ke API: $e', isError: true);
+    }
   }
 
   Future<void> _toggleDone(Task task) async {
+    final toggled = task.copyWith(isDone: !task.isDone);
     setState(() {
       final index = _tasks.indexWhere((t) => t.id == task.id);
-      _tasks[index] = task.copyWith(isDone: !task.isDone);
+      if (index >= 0) _tasks[index] = toggled;
     });
-    await _persist();
+
+    try {
+      await TaskService.updateTodo(
+        task: toggled,
+        accessToken: _accessToken,
+      );
+      await _persist();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        final index = _tasks.indexWhere((t) => t.id == task.id);
+        if (index >= 0) _tasks[index] = task;
+      });
+      _showSnack('Gagal memperbarui status todo', isError: true);
+    }
   }
 
   Future<bool> _confirmDelete(Task task) async {
@@ -141,14 +231,25 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _deleteTask(Task task) async {
+    final removedIndex = _tasks.indexWhere((t) => t.id == task.id);
     setState(() {
       _tasks.removeWhere((t) => t.id == task.id);
     });
-    await _persist();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Task dihapus')),
-    );
+
+    try {
+      await TaskService.deleteTodo(
+        id: task.id,
+        accessToken: _accessToken,
+      );
+      await _persist();
+      _showSnack('Task dihapus');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (removedIndex >= 0) _tasks.insert(removedIndex, task);
+      });
+      _showSnack('Gagal menghapus todo dari API', isError: true);
+    }
   }
 
   // ---------- UI ----------
@@ -176,22 +277,26 @@ class _HomeScreenState extends State<HomeScreen> {
             : Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 600),
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
-                    children: [
-                      _buildHeader(),
-                      const SizedBox(height: 20),
-                      _buildProgressCard(progress, done, total),
-                      const SizedBox(height: 16),
-                      _buildStats(total, pending, done, overdue),
-                      const SizedBox(height: 24),
-                      _buildFilterChips(),
-                      const SizedBox(height: 12),
-                      if (visible.isEmpty)
-                        _buildEmpty()
-                      else
-                        ...visible.map(_buildTaskTile),
-                    ],
+                  child: RefreshIndicator(
+                    onRefresh: _init,
+                    color: _primary,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+                      children: [
+                        _buildHeader(),
+                        const SizedBox(height: 20),
+                        _buildProgressCard(progress, done, total),
+                        const SizedBox(height: 16),
+                        _buildStats(total, pending, done, overdue),
+                        const SizedBox(height: 24),
+                        _buildFilterChips(),
+                        const SizedBox(height: 12),
+                        if (visible.isEmpty)
+                          _buildEmpty()
+                        else
+                          ...visible.map(_buildTaskTile),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -222,7 +327,29 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(_greeting(), style: const TextStyle(color: _grey, fontSize: 13)),
+              Row(
+                children: [
+                  Text(_greeting(), style: const TextStyle(color: _grey, fontSize: 13)),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: _isAdmin
+                          ? _primary.withValues(alpha: 0.14)
+                          : Colors.teal.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      _isAdmin ? 'ADMIN' : 'USER',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: _isAdmin ? _primary : Colors.teal.shade700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
               Text(
                 _userName,
                 maxLines: 1,
@@ -235,6 +362,11 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
+        ),
+        IconButton(
+          tooltip: 'Muat Ulang',
+          onPressed: _init,
+          icon: const Icon(Icons.refresh_rounded, color: _dark),
         ),
         IconButton(
           tooltip: 'Kalender',
@@ -255,9 +387,9 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Progress Tugas',
-            style: TextStyle(color: Colors.white70, fontSize: 13),
+          Text(
+            _isAdmin ? 'Progress Semua Todos (Admin)' : 'Progress Tugas',
+            style: const TextStyle(color: Colors.white70, fontSize: 13),
           ),
           const SizedBox(height: 6),
           Text(
@@ -378,6 +510,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildTaskTile(Task task) {
+    final hasExtra = task.note.isNotEmpty || task.dueDate != null || _isAdmin;
+
     return Dismissible(
       key: ValueKey(task.id),
       direction: DismissDirection.endToStart,
@@ -416,11 +550,23 @@ class _HomeScreenState extends State<HomeScreen> {
               decoration: task.isDone ? TextDecoration.lineThrough : null,
             ),
           ),
-          subtitle: (task.note.isEmpty && task.dueDate == null)
+          subtitle: !hasExtra
               ? null
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (_isAdmin)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          'User #${task.userId}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: _primary,
+                          ),
+                        ),
+                      ),
                     if (task.note.isNotEmpty)
                       Text(
                         task.note,

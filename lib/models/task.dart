@@ -1,9 +1,11 @@
+/// Model data untuk satu item Task / Todo (kompatibel dengan DummyJSON & cache lokal).
 class Task {
   final String id;
   final String title;
   final String note;
   final DateTime? dueDate;
   final bool isDone;
+  final int userId;
 
   const Task({
     required this.id,
@@ -11,21 +13,25 @@ class Task {
     this.note = '',
     this.dueDate,
     this.isDone = false,
+    this.userId = 1,
   });
 
   Task copyWith({
+    String? id,
     String? title,
     String? note,
     DateTime? dueDate,
     bool clearDueDate = false,
     bool? isDone,
+    int? userId,
   }) {
     return Task(
-      id: id,
+      id: id ?? this.id,
       title: title ?? this.title,
       note: note ?? this.note,
       dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
       isDone: isDone ?? this.isDone,
+      userId: userId ?? this.userId,
     );
   }
 
@@ -42,15 +48,26 @@ class Task {
         'note': note,
         'dueDate': dueDate?.toIso8601String(),
         'isDone': isDone,
+        'userId': userId,
+      };
+
+  /// Format payload untuk request POST/PUT ke DummyJSON (`/todos`).
+  Map<String, dynamic> toDummyJson() => {
+        'todo': title,
+        'completed': isDone,
+        'userId': userId,
       };
 
   factory Task.fromJson(Map<String, dynamic> json) => Task(
-        id: json['id'] as String,
-        title: json['title'] as String,
+        id: (json['id'] ?? '').toString(),
+        // DummyJSON memakai key 'todo', sedangkan cache lokal memakai 'title'.
+        title: (json['todo'] ?? json['title'] ?? '') as String,
         note: (json['note'] as String?) ?? '',
         dueDate: json['dueDate'] == null
             ? null
-            : DateTime.parse(json['dueDate'] as String),
-        isDone: (json['isDone'] as bool?) ?? false,
+            : DateTime.tryParse(json['dueDate'] as String),
+        // DummyJSON memakai key 'completed', sedangkan cache lokal memakai 'isDone'.
+        isDone: (json['completed'] ?? json['isDone'] ?? false) as bool,
+        userId: (json['userId'] as num?)?.toInt() ?? 1,
       );
 }

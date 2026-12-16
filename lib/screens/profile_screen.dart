@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/task.dart';
 import '../services/auth_service.dart';
 import '../services/task_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/task_stats_row.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -16,10 +18,6 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  static const Color _primary = Color(0xFF6558D3);
-  static const Color _dark = Color(0xFF292640);
-  static const Color _grey = Color(0xFF858198);
-
   static const String _tokenKey = 'access_token';
   static const String _profileCacheKey = 'cached_user_profile';
   static const String _authMeUrl = 'https://dummyjson.com/auth/me';
@@ -52,19 +50,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     if (token != null && token.isNotEmpty) {
       try {
-        final response = await http.get(
-          Uri.parse(_authMeUrl),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Content-Type': 'application/json',
-          },
-        ).timeout(const Duration(seconds: 10));
+        final response = await http
+            .get(
+              Uri.parse(_authMeUrl),
+              headers: {
+                'Authorization': 'Bearer $token',
+                'Content-Type': 'application/json',
+              },
+            )
+            .timeout(const Duration(seconds: 10));
 
         if (response.statusCode == 200) {
           final data = jsonDecode(response.body) as Map<String, dynamic>;
           await prefs.setString(_profileCacheKey, jsonEncode(data));
           if (!mounted) return;
-          _applyProfileData(data, tasks: tasks, fromCache: false);
+          _applyProfileData(
+            data,
+            tasks: _tasksForUser(data, tasks),
+            fromCache: false,
+          );
           return;
         }
 
@@ -85,16 +89,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  Future<bool> _loadFromCache(
-    SharedPreferences prefs,
-    List<Task> tasks,
-  ) async {
+  Future<bool> _loadFromCache(SharedPreferences prefs, List<Task> tasks) async {
     final rawCache = prefs.getString(_profileCacheKey);
     if (rawCache != null && rawCache.isNotEmpty) {
       try {
         final data = jsonDecode(rawCache) as Map<String, dynamic>;
         if (!mounted) return true;
-        _applyProfileData(data, tasks: tasks, fromCache: true);
+        _applyProfileData(
+          data,
+          tasks: _tasksForUser(data, tasks),
+          fromCache: true,
+        );
         return true;
       } catch (_) {
         // Abaikan cache yang rusak.
@@ -110,15 +115,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
         (cachedEmail != null && cachedEmail.trim().isNotEmpty)) {
       if (!mounted) return true;
       setState(() {
-        _fullName =
-            (cachedName != null && cachedName.trim().isNotEmpty)
-                ? cachedName.trim()
-                : 'User';
+        _fullName = (cachedName != null && cachedName.trim().isNotEmpty)
+            ? cachedName.trim()
+            : 'User';
         _username = '-';
-        _email =
-            (cachedEmail != null && cachedEmail.trim().isNotEmpty)
-                ? cachedEmail.trim()
-                : '-';
+        _email = (cachedEmail != null && cachedEmail.trim().isNotEmpty)
+            ? cachedEmail.trim()
+            : '-';
         _role = 'USER';
         _imageUrl = '';
         _tasks = tasks;
@@ -129,6 +132,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
 
     return false;
+  }
+
+  List<Task> _tasksForUser(Map<String, dynamic> profile, List<Task> tasks) {
+    final userId = (profile['id'] as num?)?.toInt();
+    final isAdmin = (profile['role'] as String?)?.toLowerCase() == 'admin';
+    if (isAdmin) return tasks;
+    if (userId == null) return [];
+    return tasks.where((task) => task.userId == userId).toList();
   }
 
   void _applyProfileData(
@@ -160,9 +171,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _redirectToLogin(String message) async {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
     Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
   }
 
@@ -170,16 +180,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Keluar dari akun?'),
-        content: const Text('Kamu harus login lagi untuk membuka task.'),
+        title: const Text(
+          'Keluar dari akun?',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+        ),
+        content: const Text(
+          'Kamu harus login lagi untuk membuka task.',
+          style: TextStyle(color: AppTheme.textSecondary, fontSize: 13.5),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            child: const Text(
+              'Batal',
+              style: TextStyle(color: AppTheme.textSecondary),
+            ),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Keluar', style: TextStyle(color: Colors.red)),
+            child: const Text(
+              'Keluar',
+              style: TextStyle(
+                color: AppTheme.danger,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ],
       ),
@@ -207,9 +232,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Profil'),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        foregroundColor: _dark,
         actions: [
           IconButton(
             tooltip: 'Muat ulang',
@@ -220,33 +242,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
       body: SafeArea(
         child: _loading
-            ? const Center(child: CircularProgressIndicator(color: _primary))
+            ? const Center(
+                child: CircularProgressIndicator(color: AppTheme.navy),
+              )
             : Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 600),
                   child: RefreshIndicator(
                     onRefresh: _init,
-                    color: _primary,
+                    color: AppTheme.navy,
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
                       children: [
                         if (_usingCache) _buildCacheNotice(),
                         _buildUserCard(),
-                        const SizedBox(height: 16),
-                        _buildStats(total, active, done, overdue),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
+                        TaskStatsRow(
+                          total: total,
+                          active: active,
+                          done: done,
+                          overdue: overdue,
+                        ),
+                        const SizedBox(height: 12),
                         _buildProgressCard(progress, done, total),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 22),
                         const Text(
                           'Informasi Akun',
                           style: TextStyle(
-                            fontSize: 18,
+                            fontSize: 16,
                             fontWeight: FontWeight.bold,
-                            color: _dark,
+                            color: AppTheme.textPrimary,
                           ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 10),
                         _buildInfoTile(
                           Icons.person_outline,
                           'Nama Lengkap',
@@ -257,42 +286,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           'Username',
                           _username == '-' ? '-' : '@$_username',
                         ),
-                        _buildInfoTile(
-                          Icons.email_outlined,
-                          'Email',
-                          _email,
-                        ),
+                        _buildInfoTile(Icons.email_outlined, 'Email', _email),
                         _buildInfoTile(
                           Icons.verified_user_outlined,
                           'Role',
                           _role,
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 14),
                         SizedBox(
-                          height: 50,
+                          height: 48,
+                          width: double.infinity,
                           child: OutlinedButton.icon(
                             onPressed: _logout,
-                            icon: const Icon(Icons.logout_rounded),
-                            label: const Text(
-                              'Keluar',
-                              style: TextStyle(fontWeight: FontWeight.w600),
-                            ),
+                            icon: const Icon(Icons.logout_rounded, size: 19),
+                            label: const Text('Keluar'),
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.red,
-                              side: const BorderSide(color: Colors.red),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
+                              foregroundColor: AppTheme.danger,
+                              side: const BorderSide(color: AppTheme.danger),
                             ),
                           ),
                         ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 18),
                         const Center(
                           child: Text(
                             'TaskMate - Your Academic Task Partner',
                             style: TextStyle(
                               fontSize: 12,
-                              color: Color(0xFF9995AA),
+                              color: AppTheme.textMuted,
                             ),
                           ),
                         ),
@@ -310,17 +330,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: Colors.amber.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(12),
+        color: AppTheme.softSurface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppTheme.border),
       ),
-      child: Row(
+      child: const Row(
         children: [
-          Icon(Icons.cloud_off_rounded, size: 18, color: Colors.amber.shade900),
-          const SizedBox(width: 10),
+          Icon(Icons.cloud_off_rounded, size: 18, color: AppTheme.warning),
+          SizedBox(width: 10),
           Expanded(
             child: Text(
               'Menampilkan data profil dari cache lokal.',
-              style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
+              style: TextStyle(fontSize: 12, color: AppTheme.textPrimary),
             ),
           ),
         ],
@@ -332,39 +353,50 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final initial = _fullName.isEmpty ? '?' : _fullName[0].toUpperCase();
 
     if (_imageUrl.isEmpty) {
-      return CircleAvatar(
-        radius: 44,
-        backgroundColor: _primary,
+      return Container(
+        width: 84,
+        height: 84,
+        decoration: BoxDecoration(
+          color: AppTheme.navy,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        alignment: Alignment.center,
         child: Text(
           initial,
           style: const TextStyle(
             color: Colors.white,
-            fontSize: 36,
+            fontSize: 32,
             fontWeight: FontWeight.bold,
           ),
         ),
       );
     }
 
-    return CircleAvatar(
-      radius: 44,
-      backgroundColor: _primary.withValues(alpha: 0.12),
-      child: ClipOval(
+    return Container(
+      width: 84,
+      height: 84,
+      decoration: BoxDecoration(
+        color: AppTheme.softSurface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(11),
         child: Image.network(
           _imageUrl,
-          width: 88,
-          height: 88,
+          width: 84,
+          height: 84,
           fit: BoxFit.cover,
           errorBuilder: (_, _, _) => Container(
-            width: 88,
-            height: 88,
-            color: _primary,
+            width: 84,
+            height: 84,
+            color: AppTheme.navy,
             alignment: Alignment.center,
             child: Text(
               initial,
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 36,
+                fontSize: 32,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -376,11 +408,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Widget _buildUserCard() {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-      ),
+      padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
+      decoration: AppTheme.cardDecoration,
       child: Column(
         children: [
           _buildAvatar(),
@@ -389,39 +418,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
             _fullName,
             textAlign: TextAlign.center,
             style: const TextStyle(
-              color: _dark,
-              fontSize: 22,
+              color: AppTheme.textPrimary,
+              fontSize: 20,
               fontWeight: FontWeight.bold,
             ),
           ),
           if (_username != '-') ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: 2),
             Text(
               '@$_username',
               style: const TextStyle(
-                color: _primary,
-                fontSize: 14,
+                color: AppTheme.navy,
+                fontSize: 13.5,
                 fontWeight: FontWeight.w600,
               ),
             ),
           ],
           const SizedBox(height: 4),
-          Text(_email, style: const TextStyle(color: _grey, fontSize: 14)),
+          Text(
+            _email,
+            style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+          ),
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             decoration: BoxDecoration(
-              color: _isAdmin
-                  ? _primary.withValues(alpha: 0.14)
-                  : Colors.teal.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(20),
+              color: _isAdmin ? AppTheme.navy : AppTheme.tealSlate,
+              borderRadius: BorderRadius.circular(6),
             ),
             child: Text(
               _role,
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: _isAdmin ? _primary : Colors.teal.shade700,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
               ),
             ),
           ),
@@ -430,86 +460,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildStats(int total, int active, int done, int overdue) {
-    Widget stat(String label, int value, IconData icon, Color color) {
-      return Expanded(
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(
-            children: [
-              Icon(icon, color: color),
-              const SizedBox(height: 6),
-              Text(
-                '$value',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: _dark,
-                ),
-              ),
-              Text(label, style: const TextStyle(fontSize: 11, color: _grey)),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Row(
-      children: [
-        stat('Total', total, Icons.list_alt_rounded, _primary),
-        const SizedBox(width: 10),
-        stat('Aktif', active, Icons.pending_actions_rounded, Colors.orange),
-        const SizedBox(width: 10),
-        stat('Selesai', done, Icons.check_circle_rounded, Colors.green),
-        const SizedBox(width: 10),
-        stat('Telat', overdue, Icons.warning_amber_rounded, Colors.red),
-      ],
-    );
-  }
-
   Widget _buildProgressCard(double progress, int done, int total) {
+    final pct = (progress * 100).round();
     return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: _primary,
-        borderRadius: BorderRadius.circular(20),
-      ),
+      padding: const EdgeInsets.all(16),
+      decoration: AppTheme.cardDecoration,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Pencapaian',
-            style: TextStyle(color: Colors.white70, fontSize: 13),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Pencapaian Tugas',
+                style: TextStyle(
+                  color: AppTheme.textSecondary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              Text(
+                total == 0 ? '0%' : '$pct%',
+                style: const TextStyle(
+                  color: AppTheme.navy,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           Text(
-            total == 0
-                ? 'Belum ada task'
-                : '${(progress * 100).round()}% task selesai',
+            total == 0 ? 'Belum ada task' : '$done dari $total task selesai',
             style: const TextStyle(
-              color: Colors.white,
-              fontSize: 22,
+              color: AppTheme.textPrimary,
+              fontSize: 16,
               fontWeight: FontWeight.bold,
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           ClipRRect(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(6),
             child: LinearProgressIndicator(
               value: progress,
-              minHeight: 8,
-              backgroundColor: Colors.white24,
-              valueColor: const AlwaysStoppedAnimation(Colors.white),
+              minHeight: 7,
+              backgroundColor: AppTheme.softSurface,
+              valueColor: const AlwaysStoppedAnimation(AppTheme.navy),
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '$done dari $total task',
-            style: const TextStyle(color: Colors.white70, fontSize: 12),
           ),
         ],
       ),
@@ -519,24 +516,46 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _buildInfoTile(IconData icon, String label, String value) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-        leading: Icon(icon, color: _grey),
-        title: Text(label, style: const TextStyle(fontSize: 12, color: _grey)),
-        subtitle: Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-            color: _dark,
+      padding: const EdgeInsets.all(12),
+      decoration: AppTheme.cardDecoration,
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: AppTheme.softSurface,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icon, color: AppTheme.navy, size: 20),
           ),
-        ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

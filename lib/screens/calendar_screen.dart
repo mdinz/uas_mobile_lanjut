@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/task.dart';
 import '../services/task_service.dart';
+import '../theme/app_theme.dart';
 import 'task_form_screen.dart';
 
 class CalendarScreen extends StatefulWidget {
@@ -13,21 +14,36 @@ class CalendarScreen extends StatefulWidget {
 }
 
 class _CalendarScreenState extends State<CalendarScreen> {
-  static const Color _primary = Color(0xFF6558D3);
-  static const Color _dark = Color(0xFF292640);
-  static const Color _grey = Color(0xFF858198);
   static const String _tokenKey = 'access_token';
 
   static const List<String> _months = [
-    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
   ];
   static const List<String> _weekdays = [
-    'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min',
+    'Sen',
+    'Sel',
+    'Rab',
+    'Kam',
+    'Jum',
+    'Sab',
+    'Min',
   ];
 
   List<Task> _tasks = [];
   String? _accessToken;
+  int? _userId;
+  bool _isAdmin = false;
   bool _loading = true;
   bool _showNoDeadline = false;
   late DateTime _month;
@@ -45,10 +61,21 @@ class _CalendarScreenState extends State<CalendarScreen> {
   Future<void> _init() async {
     final prefs = await SharedPreferences.getInstance();
     final token = prefs.getString(_tokenKey);
-    final tasks = await TaskService.loadTasks();
+    int? userId;
+    var isAdmin = false;
+    if (token != null && token.isNotEmpty) {
+      final user = await TaskService.fetchCurrentUser(token);
+      if (user != null) {
+        userId = (user['id'] as num?)?.toInt();
+        isAdmin = (user['role'] as String?)?.toLowerCase() == 'admin';
+      }
+    }
+    final tasks = await TaskService.loadTasks(userId: userId, isAdmin: isAdmin);
     if (!mounted) return;
     setState(() {
       _accessToken = token;
+      _userId = userId;
+      _isAdmin = isAdmin;
       _tasks = tasks;
       _loading = false;
     });
@@ -61,7 +88,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: isError ? Colors.red : null,
+        backgroundColor: isError ? AppTheme.danger : AppTheme.snackDark,
       ),
     );
   }
@@ -117,11 +144,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
     });
 
     try {
-      await TaskService.updateTodo(
-        task: toggled,
-        accessToken: _accessToken,
-      );
+      await TaskService.updateTodo(task: toggled, accessToken: _accessToken);
       await _persist();
+      _showSnack(
+        toggled.isDone ? 'Task ditandai selesai' : 'Task dikembalikan ke aktif',
+      );
     } catch (_) {
       await _persist();
       _showSnack('Perubahan disimpan ke cache lokal.');
@@ -132,7 +159,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final result = await Navigator.push<Task>(
       context,
       MaterialPageRoute(
-        builder: (_) => TaskFormScreen(task: task, userId: task.userId),
+        builder: (_) => TaskFormScreen(
+          task: task,
+          userId: _userId ?? task.userId,
+          isAdmin: _isAdmin,
+        ),
       ),
     );
 
@@ -162,13 +193,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 
   // Warna penanda di bawah tanggal: merah = ada yang telat,
-  // ungu = ada yang masih aktif, hijau = semua selesai.
+  // navy = ada yang masih aktif, tealSlate = semua selesai.
   Color? _markerColor(DateTime day) {
     final list = _tasksOn(day);
     if (list.isEmpty) return null;
-    if (list.any((t) => t.isOverdue)) return Colors.red;
-    if (list.any((t) => !t.isDone)) return _primary;
-    return Colors.green;
+    if (list.any((t) => t.isOverdue)) return AppTheme.danger;
+    if (list.any((t) => !t.isDone)) return AppTheme.navy;
+    return AppTheme.tealSlate;
   }
 
   @override
@@ -179,9 +210,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Kalender'),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        foregroundColor: _dark,
         actions: [
           IconButton(
             tooltip: 'Muat ulang',
@@ -197,37 +225,49 @@ class _CalendarScreenState extends State<CalendarScreen> {
       ),
       body: SafeArea(
         child: _loading
-            ? const Center(child: CircularProgressIndicator(color: _primary))
+            ? const Center(
+                child: CircularProgressIndicator(color: AppTheme.navy),
+              )
             : Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 600),
                   child: RefreshIndicator(
                     onRefresh: _init,
-                    color: _primary,
+                    color: AppTheme.navy,
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
                       children: [
                         _buildCalendarCard(),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 20),
                         Row(
                           children: [
                             Expanded(
                               child: Text(
                                 _formatDate(_selected),
                                 style: const TextStyle(
-                                  fontSize: 18,
+                                  fontSize: 16,
                                   fontWeight: FontWeight.bold,
-                                  color: _dark,
+                                  color: AppTheme.textPrimary,
                                 ),
                               ),
                             ),
-                            Text(
-                              '${selectedTasks.length} task',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                color: _grey,
-                                fontWeight: FontWeight.w600,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.softSurface,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                '${selectedTasks.length} task',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.textSecondary,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ],
@@ -238,7 +278,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                         else
                           ...selectedTasks.map(_buildTaskTile),
                         if (noDeadlineTasks.isNotEmpty) ...[
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 14),
                           _buildNoDeadlineSection(noDeadlineTasks),
                         ],
                       ],
@@ -255,24 +295,33 @@ class _CalendarScreenState extends State<CalendarScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(10),
           onTap: () => setState(() => _showNoDeadline = !_showNoDeadline),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-            ),
+            decoration: AppTheme.cardDecoration,
             child: Row(
               children: [
-                const Icon(Icons.event_busy_outlined, size: 18, color: _grey),
-                const SizedBox(width: 10),
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: AppTheme.softSurface,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.event_busy_outlined,
+                    size: 18,
+                    color: AppTheme.navy,
+                  ),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    '${tasks.length} task tanpa deadline (ketuk untuk atur tanggal)',
+                    '${tasks.length} task tanpa deadline',
                     style: const TextStyle(
-                      fontSize: 13,
-                      color: _dark,
+                      fontSize: 13.5,
+                      color: AppTheme.textPrimary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -281,7 +330,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   _showNoDeadline
                       ? Icons.keyboard_arrow_up_rounded
                       : Icons.keyboard_arrow_down_rounded,
-                  color: _grey,
+                  color: AppTheme.textSecondary,
                 ),
               ],
             ),
@@ -319,10 +368,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
           child: Container(
             margin: const EdgeInsets.all(3),
             decoration: BoxDecoration(
-              color: isSelected ? _primary : Colors.transparent,
-              borderRadius: BorderRadius.circular(12),
+              color: isSelected ? AppTheme.navy : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
               border: (isToday && !isSelected)
-                  ? Border.all(color: _primary, width: 1.5)
+                  ? Border.all(color: AppTheme.navy, width: 1.5)
                   : null,
             ),
             child: Column(
@@ -331,11 +380,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 Text(
                   '$d',
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: 13.5,
                     fontWeight: (isSelected || isToday)
                         ? FontWeight.bold
                         : FontWeight.w500,
-                    color: isSelected ? Colors.white : _dark,
+                    color: isSelected ? Colors.white : AppTheme.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 3),
@@ -358,10 +407,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-      ),
+      decoration: AppTheme.cardDecoration,
       child: Column(
         children: [
           Row(
@@ -370,16 +416,16 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 tooltip: 'Bulan sebelumnya',
                 onPressed: () => _changeMonth(-1),
                 icon: const Icon(Icons.chevron_left_rounded),
-                color: _dark,
+                color: AppTheme.textPrimary,
               ),
               Expanded(
                 child: Text(
                   '${_months[_month.month - 1]} ${_month.year}',
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    fontSize: 17,
+                    fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: _dark,
+                    color: AppTheme.textPrimary,
                   ),
                 ),
               ),
@@ -387,7 +433,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 tooltip: 'Bulan berikutnya',
                 onPressed: () => _changeMonth(1),
                 icon: const Icon(Icons.chevron_right_rounded),
-                color: _dark,
+                color: AppTheme.textPrimary,
               ),
             ],
           ),
@@ -402,7 +448,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: _grey,
+                          color: AppTheme.textSecondary,
                         ),
                       ),
                     ),
@@ -423,19 +469,28 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 
   Widget _buildEmpty() {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 40),
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 38, horizontal: 20),
+      decoration: AppTheme.cardDecoration,
       child: Column(
         children: [
-          Icon(
-            Icons.event_available_outlined,
-            size: 64,
-            color: Color(0xFFB9B5CC),
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: AppTheme.softSurface,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.event_available_outlined,
+              size: 28,
+              color: AppTheme.textSecondary,
+            ),
           ),
-          SizedBox(height: 12),
-          Text(
+          const SizedBox(height: 12),
+          const Text(
             'Tidak ada deadline di tanggal ini',
-            style: TextStyle(color: _grey, fontSize: 14),
+            style: TextStyle(color: AppTheme.textSecondary, fontSize: 13.5),
           ),
         ],
       ),
@@ -445,49 +500,89 @@ class _CalendarScreenState extends State<CalendarScreen> {
   Widget _buildTaskTile(Task task) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      decoration: AppTheme.cardDecoration,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
         onTap: () => _openTaskForm(task),
-        leading: Checkbox(
-          value: task.isDone,
-          activeColor: _primary,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-          onChanged: (_) => _toggleDone(task),
-        ),
-        title: Text(
-          task.title,
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            color: task.isDone ? _grey : _dark,
-            decoration: task.isDone ? TextDecoration.lineThrough : null,
-          ),
-        ),
-        subtitle: (task.note.isEmpty && !task.isOverdue)
-            ? null
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (task.note.isNotEmpty)
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              GestureDetector(
+                onTap: () => _toggleDone(task),
+                child: Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: task.isDone
+                        ? AppTheme.tealSlate
+                        : AppTheme.softSurface,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    task.isDone
+                        ? Icons.check_rounded
+                        : Icons.assignment_outlined,
+                    color: task.isDone ? Colors.white : AppTheme.navy,
+                    size: 20,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      task.note,
+                      task.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                    ),
-                  if (task.isOverdue)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 4),
-                      child: Text(
-                        'Terlambat',
-                        style: TextStyle(fontSize: 12, color: Colors.red),
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: task.isDone
+                            ? AppTheme.textSecondary
+                            : AppTheme.textPrimary,
+                        decoration: task.isDone
+                            ? TextDecoration.lineThrough
+                            : null,
                       ),
                     ),
-                ],
+                    if (task.note.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        task.note,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    ],
+                    if (task.isOverdue)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 2),
+                        child: Text(
+                          'Terlambat',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.danger,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-        trailing: const Icon(Icons.chevron_right_rounded, color: _grey),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppTheme.textSecondary,
+                size: 20,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

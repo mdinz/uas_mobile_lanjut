@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../models/task.dart';
 import '../services/auth_service.dart';
 import '../services/task_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/task_stats_row.dart';
 import 'task_form_screen.dart';
 
 enum TaskFilter { all, active, done }
@@ -15,10 +17,6 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const Color _primary = Color(0xFF6558D3);
-  static const Color _dark = Color(0xFF292640);
-  static const Color _grey = Color(0xFF858198);
-
   List<Task> _tasks = [];
   String _userName = '';
   String _userRole = 'user';
@@ -77,7 +75,10 @@ class _HomeScreenState extends State<HomeScreen> {
         _loading = false;
       });
     } catch (e) {
-      final cached = await TaskService.loadTasks();
+      final cached = await TaskService.loadTasks(
+        userId: userId,
+        isAdmin: role.toLowerCase() == 'admin',
+      );
       if (!mounted) return;
       setState(() {
         _accessToken = token;
@@ -98,7 +99,7 @@ class _HomeScreenState extends State<HomeScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: isError ? Colors.red : null,
+        backgroundColor: isError ? AppTheme.danger : AppTheme.snackDark,
       ),
     );
   }
@@ -127,8 +128,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
   String _formatDate(DateTime d) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
     ];
     return '${d.day} ${months[d.month - 1]} ${d.year}';
   }
@@ -153,7 +164,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final result = await Navigator.push<Task>(
       context,
       MaterialPageRoute(
-        builder: (_) => TaskFormScreen(task: task, userId: _userId),
+        builder: (_) =>
+            TaskFormScreen(task: task, userId: _userId, isAdmin: _isAdmin),
       ),
     );
 
@@ -167,7 +179,7 @@ class _HomeScreenState extends State<HomeScreen> {
         );
         if (!mounted) return;
         setState(() => _tasks.insert(0, created));
-        _showSnack('Todo ditambahkan ke DummyJSON');
+        _showSnack('Task ditambahkan dan tersimpan bersama');
       } else {
         final updated = await TaskService.updateTodo(
           task: result,
@@ -194,11 +206,11 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     try {
-      await TaskService.updateTodo(
-        task: toggled,
-        accessToken: _accessToken,
-      );
+      await TaskService.updateTodo(task: toggled, accessToken: _accessToken);
       await _persist();
+      _showSnack(
+        toggled.isDone ? 'Task ditandai selesai' : 'Task dikembalikan ke aktif',
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -213,16 +225,31 @@ class _HomeScreenState extends State<HomeScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Hapus task?'),
-        content: Text('Task "${task.title}" akan dihapus permanen.'),
+        title: const Text(
+          'Hapus task?',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+        ),
+        content: Text(
+          'Task "${task.title}" akan dihapus permanen.',
+          style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13.5),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            child: const Text(
+              'Batal',
+              style: TextStyle(color: AppTheme.textSecondary),
+            ),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Hapus', style: TextStyle(color: Colors.red)),
+            child: const Text(
+              'Hapus',
+              style: TextStyle(
+                color: AppTheme.danger,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ],
       ),
@@ -237,10 +264,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     try {
-      await TaskService.deleteTodo(
-        id: task.id,
-        accessToken: _accessToken,
-      );
+      await TaskService.deleteTodo(id: task.id, accessToken: _accessToken);
       await _persist();
       _showSnack('Task dihapus');
     } catch (e) {
@@ -264,32 +288,85 @@ class _HomeScreenState extends State<HomeScreen> {
     final visible = _visibleTasks;
 
     return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leadingWidth: 56,
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: Center(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => _openPage('/profile'),
+              child: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  _userName.isEmpty ? '?' : _userName[0].toUpperCase(),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        title: const Text('TaskMate'),
+        actions: [
+          IconButton(
+            tooltip: 'Muat Ulang',
+            onPressed: _init,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+          IconButton(
+            tooltip: 'Kalender',
+            onPressed: () => _openPage('/calendar'),
+            icon: const Icon(Icons.calendar_month_outlined),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openTaskForm(),
-        backgroundColor: _primary,
+        backgroundColor: AppTheme.navy,
         foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text('Task Baru'),
+        elevation: 2,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        icon: const Icon(Icons.add, size: 20),
+        label: const Text(
+          'Task Baru',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
       ),
       body: SafeArea(
         child: _loading
-            ? const Center(child: CircularProgressIndicator(color: _primary))
+            ? const Center(
+                child: CircularProgressIndicator(color: AppTheme.navy),
+              )
             : Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 600),
                   child: RefreshIndicator(
                     onRefresh: _init,
-                    color: _primary,
+                    color: AppTheme.navy,
                     child: ListView(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                       children: [
-                        _buildHeader(),
+                        _buildSummaryCard(progress, done, total),
+                        const SizedBox(height: 12),
+                        TaskStatsRow(
+                          total: total,
+                          active: pending,
+                          done: done,
+                          overdue: overdue,
+                        ),
                         const SizedBox(height: 20),
-                        _buildProgressCard(progress, done, total),
-                        const SizedBox(height: 16),
-                        _buildStats(total, pending, done, overdue),
-                        const SizedBox(height: 24),
-                        _buildFilterChips(),
+                        _buildFilterHeader(),
                         const SizedBox(height: 12),
                         if (visible.isEmpty)
                           _buildEmpty()
@@ -304,177 +381,146 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildHeader() {
-    return Row(
-      children: [
-        GestureDetector(
-          onTap: () => _openPage('/profile'),
-          child: CircleAvatar(
-            radius: 24,
-            backgroundColor: _primary,
-            child: Text(
-              _userName.isEmpty ? '?' : _userName[0].toUpperCase(),
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildSummaryCard(double progress, int done, int total) {
+    final pct = (progress * 100).round();
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: AppTheme.cardDecoration,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Text(_greeting(), style: const TextStyle(color: _grey, fontSize: 13)),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: _isAdmin
-                          ? _primary.withValues(alpha: 0.14)
-                          : Colors.teal.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      _isAdmin ? 'ADMIN' : 'USER',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: _isAdmin ? _primary : Colors.teal.shade700,
-                      ),
+              GestureDetector(
+                onTap: () => _openPage('/profile'),
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: AppTheme.softSurface,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    _userName.isEmpty ? '?' : _userName[0].toUpperCase(),
+                    style: const TextStyle(
+                      color: AppTheme.navy,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _greeting(),
+                      style: const TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                    Text(
+                      _userName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppTheme.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: _isAdmin ? AppTheme.navy : AppTheme.tealSlate,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  _isAdmin ? 'ADMIN' : 'USER',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const Divider(height: 1, color: AppTheme.border),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                _isAdmin ? 'Progress Semua Todos' : 'Progress Tugas',
+                style: const TextStyle(
+                  color: AppTheme.textSecondary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
               Text(
-                _userName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                total == 0 ? '0%' : '$done/$total ($pct%)',
                 style: const TextStyle(
-                  color: _dark,
-                  fontSize: 20,
+                  color: AppTheme.navy,
+                  fontSize: 13,
                   fontWeight: FontWeight.bold,
                 ),
               ),
             ],
           ),
-        ),
-        IconButton(
-          tooltip: 'Muat Ulang',
-          onPressed: _init,
-          icon: const Icon(Icons.refresh_rounded, color: _dark),
-        ),
-        IconButton(
-          tooltip: 'Kalender',
-          onPressed: () => _openPage('/calendar'),
-          icon: const Icon(Icons.calendar_month_outlined, color: _dark),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildProgressCard(double progress, int done, int total) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: _primary,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            _isAdmin ? 'Progress Semua Todos (Admin)' : 'Progress Tugas',
-            style: const TextStyle(color: Colors.white70, fontSize: 13),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            total == 0 ? 'Belum ada task' : '$done dari $total selesai',
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 8),
           ClipRRect(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(6),
             child: LinearProgressIndicator(
               value: progress,
-              minHeight: 8,
-              backgroundColor: Colors.white24,
-              valueColor: const AlwaysStoppedAnimation(Colors.white),
+              minHeight: 7,
+              backgroundColor: AppTheme.softSurface,
+              valueColor: const AlwaysStoppedAnimation(AppTheme.navy),
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '${(progress * 100).round()}%',
-            style: const TextStyle(color: Colors.white70, fontSize: 12),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildStats(int total, int pending, int done, int overdue) {
-    Widget stat(String label, int value, IconData icon, Color color) {
-      return Expanded(
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(
-            children: [
-              Icon(icon, color: color),
-              const SizedBox(height: 6),
-              Text(
-                '$value',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: _dark,
-                ),
-              ),
-              Text(label, style: const TextStyle(fontSize: 11, color: _grey)),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Row(
-      children: [
-        stat('Total', total, Icons.list_alt_rounded, _primary),
-        const SizedBox(width: 10),
-        stat('Aktif', pending, Icons.pending_actions_rounded, Colors.orange),
-        const SizedBox(width: 10),
-        stat('Selesai', done, Icons.check_circle_rounded, Colors.green),
-        const SizedBox(width: 10),
-        stat('Telat', overdue, Icons.warning_amber_rounded, Colors.red),
-      ],
-    );
-  }
-
-  Widget _buildFilterChips() {
+  Widget _buildFilterHeader() {
     Widget chip(String label, TaskFilter f) {
+      final selected = _filter == f;
       return Padding(
-        padding: const EdgeInsets.only(right: 8),
-        child: ChoiceChip(
-          label: Text(label),
-          selected: _filter == f,
-          selectedColor: _primary,
-          labelStyle: TextStyle(
-            color: _filter == f ? Colors.white : _dark,
-            fontWeight: FontWeight.w600,
+        padding: const EdgeInsets.only(left: 6),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => setState(() => _filter = f),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: selected ? AppTheme.navy : AppTheme.surface,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: selected ? AppTheme.navy : AppTheme.border,
+              ),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: selected ? Colors.white : AppTheme.textPrimary,
+              ),
+            ),
           ),
-          showCheckmark: false,
-          onSelected: (_) => setState(() => _filter = f),
         ),
       );
     }
@@ -482,8 +528,12 @@ class _HomeScreenState extends State<HomeScreen> {
     return Row(
       children: [
         const Text(
-          'Daftar Task',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _dark),
+          'All Tasks',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: AppTheme.textPrimary,
+          ),
         ),
         const Spacer(),
         chip('Semua', TaskFilter.all),
@@ -494,15 +544,32 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildEmpty() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 50),
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 44, horizontal: 20),
+      decoration: AppTheme.cardDecoration,
       child: Column(
-        children: const [
-          Icon(Icons.inbox_outlined, size: 64, color: Color(0xFFB9B5CC)),
-          SizedBox(height: 12),
-          Text(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: AppTheme.softSurface,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.inbox_outlined,
+              size: 30,
+              color: AppTheme.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
             'Belum ada task di sini',
-            style: TextStyle(color: _grey, fontSize: 14),
+            style: TextStyle(
+              color: AppTheme.textSecondary,
+              fontSize: 13.5,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ],
       ),
@@ -522,87 +589,141 @@ class _HomeScreenState extends State<HomeScreen> {
         padding: const EdgeInsets.only(right: 20),
         alignment: Alignment.centerRight,
         decoration: BoxDecoration(
-          color: Colors.red,
-          borderRadius: BorderRadius.circular(16),
+          color: AppTheme.danger,
+          borderRadius: BorderRadius.circular(10),
         ),
         child: const Icon(Icons.delete_outline, color: Colors.white),
       ),
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        decoration: AppTheme.cardDecoration,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
           onTap: () => _openTaskForm(task: task),
-          leading: Checkbox(
-            value: task.isDone,
-            activeColor: _primary,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-            onChanged: (_) => _toggleDone(task),
-          ),
-          title: Text(
-            task.title,
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              color: task.isDone ? _grey : _dark,
-              decoration: task.isDone ? TextDecoration.lineThrough : null,
-            ),
-          ),
-          subtitle: !hasExtra
-              ? null
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (_isAdmin)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          'User #${task.userId}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: _primary,
-                          ),
-                        ),
-                      ),
-                    if (task.note.isNotEmpty)
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                GestureDetector(
+                  onTap: () => _toggleDone(task),
+                  child: Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: task.isDone
+                          ? AppTheme.tealSlate
+                          : AppTheme.softSurface,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(
+                      task.isDone
+                          ? Icons.check_rounded
+                          : Icons.assignment_outlined,
+                      color: task.isDone ? Colors.white : AppTheme.navy,
+                      size: 22,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        task.note,
+                        task.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                      ),
-                    if (task.dueDate != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.event_outlined,
-                              size: 14,
-                              color: task.isOverdue ? Colors.red : _grey,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              _formatDate(task.dueDate!) +
-                                  (task.isOverdue ? ' • Terlambat' : ''),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: task.isOverdue ? Colors.red : _grey,
-                              ),
-                            ),
-                          ],
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: task.isDone
+                              ? AppTheme.textSecondary
+                              : AppTheme.textPrimary,
+                          decoration: task.isDone
+                              ? TextDecoration.lineThrough
+                              : null,
                         ),
                       ),
-                  ],
+                      if (hasExtra) ...[
+                        const SizedBox(height: 3),
+                        if (_isAdmin)
+                          Text(
+                            'User #${task.userId}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.navy,
+                            ),
+                          ),
+                        if (task.note.isNotEmpty)
+                          Text(
+                            task.note,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        if (task.dueDate != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.event_outlined,
+                                  size: 13,
+                                  color: task.isOverdue
+                                      ? AppTheme.danger
+                                      : AppTheme.textSecondary,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  _formatDate(task.dueDate!) +
+                                      (task.isOverdue ? ' • Terlambat' : ''),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: task.isOverdue
+                                        ? AppTheme.danger
+                                        : AppTheme.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ] else ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          task.isDone ? 'Completed' : 'Tap to view detail',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-          trailing: IconButton(
-            tooltip: 'Hapus',
-            icon: const Icon(Icons.delete_outline, color: _grey),
-            onPressed: () async {
-              if (await _confirmDelete(task)) _deleteTask(task);
-            },
+                IconButton(
+                  tooltip: 'Hapus',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    size: 19,
+                    color: AppTheme.textMuted,
+                  ),
+                  onPressed: () async {
+                    if (await _confirmDelete(task)) _deleteTask(task);
+                  },
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppTheme.textSecondary,
+                  size: 20,
+                ),
+              ],
+            ),
           ),
         ),
       ),

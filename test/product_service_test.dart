@@ -7,6 +7,40 @@ import 'package:http/testing.dart';
 import 'package:dashboard_mobile/services/product_service.dart';
 
 void main() {
+  test(
+    'fetchProfileSummary reads role and name from profile user payload',
+    () async {
+      final mockClient = MockClient((request) async {
+        expect(request.url.path, '/api/profile');
+        expect(request.headers['Authorization'], 'Bearer admin-token');
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'user': {
+                'id': 1,
+                'name': 'Admin Mola',
+                'email': 'admin@tokodemo.test',
+                'role': 'admin',
+                'is_active': true,
+              },
+              'profile': {'full_name': 'Admin Mola', 'avatar': null},
+            },
+          }),
+          200,
+        );
+      });
+
+      final profile = await ProductService.fetchProfileSummary(
+        'admin-token',
+        client: mockClient,
+      );
+
+      expect(profile?['name'], 'Admin Mola');
+      expect(profile?['role'], 'admin');
+    },
+  );
+
   test('fetchCategories sends api-key header and parses categories', () async {
     final mockClient = MockClient((request) async {
       expect(request.headers['api-key'], ProductService.apiKey);

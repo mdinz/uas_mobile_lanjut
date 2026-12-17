@@ -114,10 +114,10 @@ class ProductService {
     final data = decoded['data'];
     if (data is! Map<String, dynamic>) return null;
 
-    final user = data['profile'] is Map<String, dynamic>
-        ? data['profile'] as Map<String, dynamic>
-        : (data['user'] is Map<String, dynamic>
-              ? data['user'] as Map<String, dynamic>
+    final user = data['user'] is Map<String, dynamic>
+        ? data['user'] as Map<String, dynamic>
+        : (data['profile'] is Map<String, dynamic>
+              ? data['profile'] as Map<String, dynamic>
               : data);
 
     return {

@@ -1,31 +1,20 @@
 import 'package:flutter/material.dart';
 
 import '../models/task.dart';
-import '../services/auth_service.dart';
-import '../services/task_service.dart';
 import '../theme/app_theme.dart';
+import '../viewmodels/home_viewmodel.dart';
 import '../widgets/task_stats_row.dart';
-import 'task_form_screen.dart';
+import 'task_form_view.dart';
 
-enum TaskFilter { all, active, done }
-
-class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+class HomeView extends StatefulWidget {
+  const HomeView({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  State<HomeView> createState() => _HomeViewState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
-  List<Task> _tasks = [];
-  String _userName = '';
-  String _userRole = 'user';
-  int _userId = 1;
-  String? _accessToken;
-  bool _loading = true;
-  TaskFilter _filter = TaskFilter.all;
-
-  bool get _isAdmin => _userRole.toLowerCase() == 'admin';
+class _HomeViewState extends State<HomeView> {
+  final HomeViewModel _viewModel = HomeViewModel();
 
   @override
   void initState() {
@@ -33,66 +22,16 @@ class _HomeScreenState extends State<HomeScreen> {
     _init();
   }
 
-  Future<void> _init() async {
-    setState(() => _loading = true);
-
-    String name = 'User';
-    String role = 'user';
-    int userId = 1;
-    String? token;
-
-    try {
-      token = await TaskService.getAccessToken();
-      if (token != null && token.isNotEmpty) {
-        final me = await TaskService.fetchCurrentUser(token);
-        if (me != null) {
-          userId = (me['id'] as num?)?.toInt() ?? 1;
-          role = (me['role'] as String?) ?? 'user';
-          final first = (me['firstName'] as String?) ?? '';
-          final last = (me['lastName'] as String?) ?? '';
-          final fullName = '$first $last'.trim();
-          name = fullName.isNotEmpty
-              ? fullName
-              : ((me['username'] as String?) ?? 'User');
-        }
-      } else {
-        name = (await AuthService.getUserName()) ?? 'User';
-      }
-
-      final tasks = await TaskService.fetchTodos(
-        userId: userId,
-        isAdmin: role.toLowerCase() == 'admin',
-        accessToken: token,
-      );
-
-      if (!mounted) return;
-      setState(() {
-        _accessToken = token;
-        _userId = userId;
-        _userRole = role;
-        _userName = name;
-        _tasks = tasks;
-        _loading = false;
-      });
-    } catch (e) {
-      final cached = await TaskService.loadTasks(
-        userId: userId,
-        isAdmin: role.toLowerCase() == 'admin',
-      );
-      if (!mounted) return;
-      setState(() {
-        _accessToken = token;
-        _userId = userId;
-        _userRole = role;
-        _userName = name;
-        _tasks = cached;
-        _loading = false;
-      });
-      _showSnack('Gagal memuat API, menampilkan cache lokal.');
-    }
+  @override
+  void dispose() {
+    _viewModel.dispose();
+    super.dispose();
   }
 
-  Future<void> _persist() => TaskService.saveTasks(_tasks);
+  Future<void> _init() async {
+    final warning = await _viewModel.init();
+    if (warning != null) _showSnack(warning);
+  }
 
   void _showSnack(String message, {bool isError = false}) {
     if (!mounted) return;
@@ -104,42 +43,10 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  List<Task> get _visibleTasks {
-    final list = _tasks.where((t) {
-      switch (_filter) {
-        case TaskFilter.all:
-          return true;
-        case TaskFilter.active:
-          return !t.isDone;
-        case TaskFilter.done:
-          return t.isDone;
-      }
-    }).toList();
-
-    list.sort((a, b) {
-      if (a.isDone != b.isDone) return a.isDone ? 1 : -1;
-      if (a.dueDate == null && b.dueDate == null) return 0;
-      if (a.dueDate == null) return 1;
-      if (b.dueDate == null) return -1;
-      return a.dueDate!.compareTo(b.dueDate!);
-    });
-    return list;
-  }
-
   String _formatDate(DateTime d) {
     const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'Mei',
-      'Jun',
-      'Jul',
-      'Agu',
-      'Sep',
-      'Okt',
-      'Nov',
-      'Des',
+      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
     ];
     return '${d.day} ${months[d.month - 1]} ${d.year}';
   }
@@ -152,8 +59,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return 'Selamat malam';
   }
 
-  // ---------- Actions ----------
-
   Future<void> _openPage(String route) async {
     await Navigator.pushNamed(context, route);
     if (!mounted) return;
@@ -164,59 +69,34 @@ class _HomeScreenState extends State<HomeScreen> {
     final result = await Navigator.push<Task>(
       context,
       MaterialPageRoute(
-        builder: (_) =>
-            TaskFormScreen(task: task, userId: _userId, isAdmin: _isAdmin),
+        builder: (_) => TaskFormView(
+          task: task,
+          userId: _viewModel.userId,
+          isAdmin: _viewModel.isAdmin,
+        ),
       ),
     );
 
     if (result == null) return;
 
     try {
-      if (task == null) {
-        final created = await TaskService.addTodo(
-          task: result,
-          accessToken: _accessToken,
-        );
-        if (!mounted) return;
-        setState(() => _tasks.insert(0, created));
-        _showSnack('Task ditambahkan dan tersimpan bersama');
-      } else {
-        final updated = await TaskService.updateTodo(
-          task: result,
-          accessToken: _accessToken,
-        );
-        if (!mounted) return;
-        setState(() {
-          final index = _tasks.indexWhere((t) => t.id == result.id);
-          if (index >= 0) _tasks[index] = updated;
-        });
-        _showSnack('Todo diperbarui');
-      }
-      await _persist();
+      final message = await _viewModel.saveTask(
+        result: result,
+        isEdit: task != null,
+      );
+      _showSnack(message);
     } catch (e) {
       _showSnack('Gagal menyimpan ke API: $e', isError: true);
     }
   }
 
   Future<void> _toggleDone(Task task) async {
-    final toggled = task.copyWith(isDone: !task.isDone);
-    setState(() {
-      final index = _tasks.indexWhere((t) => t.id == task.id);
-      if (index >= 0) _tasks[index] = toggled;
-    });
-
-    try {
-      await TaskService.updateTodo(task: toggled, accessToken: _accessToken);
-      await _persist();
+    final ok = await _viewModel.toggleDone(task);
+    if (ok) {
       _showSnack(
-        toggled.isDone ? 'Task ditandai selesai' : 'Task dikembalikan ke aktif',
+        !task.isDone ? 'Task ditandai selesai' : 'Task dikembalikan ke aktif',
       );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        final index = _tasks.indexWhere((t) => t.id == task.id);
-        if (index >= 0) _tasks[index] = task;
-      });
+    } else {
       _showSnack('Gagal memperbarui status todo', isError: true);
     }
   }
@@ -258,131 +138,123 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _deleteTask(Task task) async {
-    final removedIndex = _tasks.indexWhere((t) => t.id == task.id);
-    setState(() {
-      _tasks.removeWhere((t) => t.id == task.id);
-    });
-
-    try {
-      await TaskService.deleteTodo(id: task.id, accessToken: _accessToken);
-      await _persist();
+    final ok = await _viewModel.deleteTask(task);
+    if (ok) {
       _showSnack('Task dihapus');
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        if (removedIndex >= 0) _tasks.insert(removedIndex, task);
-      });
+    } else {
       _showSnack('Gagal menghapus todo dari API', isError: true);
     }
   }
 
-  // ---------- UI ----------
-
   @override
   Widget build(BuildContext context) {
-    final total = _tasks.length;
-    final done = _tasks.where((t) => t.isDone).length;
-    final pending = total - done;
-    final overdue = _tasks.where((t) => t.isOverdue).length;
-    final progress = total == 0 ? 0.0 : done / total;
-    final visible = _visibleTasks;
+    return ListenableBuilder(
+      listenable: _viewModel,
+      builder: (context, _) {
+        final visible = _viewModel.visibleTasks;
 
-    return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leadingWidth: 56,
-        leading: Padding(
-          padding: const EdgeInsets.only(left: 12),
-          child: Center(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: () => _openPage('/profile'),
-              child: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.16),
+        return Scaffold(
+          appBar: AppBar(
+            automaticallyImplyLeading: false,
+            leadingWidth: 56,
+            leading: Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: Center(
+                child: InkWell(
                   borderRadius: BorderRadius.circular(8),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  _userName.isEmpty ? '?' : _userName[0].toUpperCase(),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        title: const Text('TaskMate'),
-        actions: [
-          IconButton(
-            tooltip: 'Muat Ulang',
-            onPressed: _init,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          IconButton(
-            tooltip: 'Kalender',
-            onPressed: () => _openPage('/calendar'),
-            icon: const Icon(Icons.calendar_month_outlined),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openTaskForm(),
-        backgroundColor: AppTheme.navy,
-        foregroundColor: Colors.white,
-        elevation: 2,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        icon: const Icon(Icons.add, size: 20),
-        label: const Text(
-          'Task Baru',
-          style: TextStyle(fontWeight: FontWeight.w600),
-        ),
-      ),
-      body: SafeArea(
-        child: _loading
-            ? const Center(
-                child: CircularProgressIndicator(color: AppTheme.navy),
-              )
-            : Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 600),
-                  child: RefreshIndicator(
-                    onRefresh: _init,
-                    color: AppTheme.navy,
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-                      children: [
-                        _buildSummaryCard(progress, done, total),
-                        const SizedBox(height: 12),
-                        TaskStatsRow(
-                          total: total,
-                          active: pending,
-                          done: done,
-                          overdue: overdue,
-                        ),
-                        const SizedBox(height: 20),
-                        _buildFilterHeader(),
-                        const SizedBox(height: 12),
-                        if (visible.isEmpty)
-                          _buildEmpty()
-                        else
-                          ...visible.map(_buildTaskTile),
-                      ],
+                  onTap: () => _openPage('/profile'),
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      _viewModel.userName.isEmpty
+                          ? '?'
+                          : _viewModel.userName[0].toUpperCase(),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ),
               ),
-      ),
+            ),
+            title: const Text('TaskMate'),
+            actions: [
+              IconButton(
+                tooltip: 'Muat Ulang',
+                onPressed: _init,
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+              IconButton(
+                tooltip: 'Kalender',
+                onPressed: () => _openPage('/calendar'),
+                icon: const Icon(Icons.calendar_month_outlined),
+              ),
+            ],
+          ),
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: () => _openTaskForm(),
+            backgroundColor: AppTheme.navy,
+            foregroundColor: Colors.white,
+            elevation: 2,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+            icon: const Icon(Icons.add, size: 20),
+            label: const Text(
+              'Task Baru',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          body: SafeArea(
+            child: _viewModel.loading
+                ? const Center(
+                    child: CircularProgressIndicator(color: AppTheme.navy),
+                  )
+                : Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 600),
+                      child: RefreshIndicator(
+                        onRefresh: _init,
+                        color: AppTheme.navy,
+                        child: ListView(
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+                          children: [
+                            _buildSummaryCard(),
+                            const SizedBox(height: 12),
+                            TaskStatsRow(
+                              total: _viewModel.totalCount,
+                              active: _viewModel.pendingCount,
+                              done: _viewModel.doneCount,
+                              overdue: _viewModel.overdueCount,
+                            ),
+                            const SizedBox(height: 20),
+                            _buildFilterHeader(),
+                            const SizedBox(height: 12),
+                            if (visible.isEmpty)
+                              _buildEmpty()
+                            else
+                              ...visible.map(_buildTaskTile),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+        );
+      },
     );
   }
 
-  Widget _buildSummaryCard(double progress, int done, int total) {
-    final pct = (progress * 100).round();
+  Widget _buildSummaryCard() {
+    final pct = (_viewModel.progress * 100).round();
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: AppTheme.cardDecoration,
@@ -402,7 +274,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   alignment: Alignment.center,
                   child: Text(
-                    _userName.isEmpty ? '?' : _userName[0].toUpperCase(),
+                    _viewModel.userName.isEmpty
+                        ? '?'
+                        : _viewModel.userName[0].toUpperCase(),
                     style: const TextStyle(
                       color: AppTheme.navy,
                       fontSize: 18,
@@ -424,7 +298,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                     Text(
-                      _userName,
+                      _viewModel.userName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -442,11 +316,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: _isAdmin ? AppTheme.navy : AppTheme.tealSlate,
+                  color: _viewModel.isAdmin
+                      ? AppTheme.navy
+                      : AppTheme.tealSlate,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  _isAdmin ? 'ADMIN' : 'USER',
+                  _viewModel.isAdmin ? 'ADMIN' : 'USER',
                   style: const TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w600,
@@ -463,7 +339,7 @@ class _HomeScreenState extends State<HomeScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                _isAdmin ? 'Progress Semua Todos' : 'Progress Tugas',
+                _viewModel.isAdmin ? 'Progress Semua Todos' : 'Progress Tugas',
                 style: const TextStyle(
                   color: AppTheme.textSecondary,
                   fontSize: 12.5,
@@ -471,7 +347,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               Text(
-                total == 0 ? '0%' : '$done/$total ($pct%)',
+                _viewModel.totalCount == 0
+                    ? '0%'
+                    : '${_viewModel.doneCount}/${_viewModel.totalCount} ($pct%)',
                 style: const TextStyle(
                   color: AppTheme.navy,
                   fontSize: 13,
@@ -484,7 +362,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
             child: LinearProgressIndicator(
-              value: progress,
+              value: _viewModel.progress,
               minHeight: 7,
               backgroundColor: AppTheme.softSurface,
               valueColor: const AlwaysStoppedAnimation(AppTheme.navy),
@@ -497,12 +375,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildFilterHeader() {
     Widget chip(String label, TaskFilter f) {
-      final selected = _filter == f;
+      final selected = _viewModel.filter == f;
       return Padding(
         padding: const EdgeInsets.only(left: 6),
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          onTap: () => setState(() => _filter = f),
+          onTap: () => _viewModel.setFilter(f),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
@@ -577,7 +455,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildTaskTile(Task task) {
-    final hasExtra = task.note.isNotEmpty || task.dueDate != null || _isAdmin;
+    final hasExtra =
+        task.note.isNotEmpty || task.dueDate != null || _viewModel.isAdmin;
 
     return Dismissible(
       key: ValueKey(task.id),
@@ -646,7 +525,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       if (hasExtra) ...[
                         const SizedBox(height: 3),
-                        if (_isAdmin)
+                        if (_viewModel.isAdmin)
                           Text(
                             'User #${task.userId}',
                             style: const TextStyle(

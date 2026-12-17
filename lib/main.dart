@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
-import 'screens/calendar_screen.dart';
-import 'screens/home_screen.dart';
-import 'screens/login_screen.dart';
-import 'screens/profile_screen.dart';
-import 'screens/splash_screen.dart';
 import 'theme/app_theme.dart';
+import 'views/calendar_view.dart';
+import 'views/home_view.dart';
+import 'views/login_view.dart';
+import 'views/profile_view.dart';
+import 'views/splash_view.dart';
 
 void main() {
   runApp(const TaskMateApp());
@@ -22,11 +22,11 @@ class TaskMateApp extends StatelessWidget {
       theme: AppTheme.buildTheme(),
       initialRoute: '/',
       routes: {
-        '/': (context) => const SplashScreen(),
-        '/login': (context) => const LoginScreen(),
-        '/home': (context) => const HomeScreen(),
-        '/profile': (context) => const ProfileScreen(),
-        '/calendar': (context) => const CalendarScreen(),
+        '/': (context) => const SplashView(),
+        '/login': (context) => const LoginView(),
+        '/home': (context) => const HomeView(),
+        '/profile': (context) => const ProfileView(),
+        '/calendar': (context) => const CalendarView(),
       },
     );
   }

@@ -3,12 +3,12 @@ import 'package:flutter/material.dart';
 import '../models/task.dart';
 import '../theme/app_theme.dart';
 
-class TaskFormScreen extends StatefulWidget {
+class TaskFormView extends StatefulWidget {
   final Task? task;
   final int userId;
   final bool isAdmin;
 
-  const TaskFormScreen({
+  const TaskFormView({
     super.key,
     this.task,
     this.userId = 1,
@@ -16,10 +16,10 @@ class TaskFormScreen extends StatefulWidget {
   });
 
   @override
-  State<TaskFormScreen> createState() => _TaskFormScreenState();
+  State<TaskFormView> createState() => _TaskFormViewState();
 }
 
-class _TaskFormScreenState extends State<TaskFormScreen> {
+class _TaskFormViewState extends State<TaskFormView> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _titleController;
   late final TextEditingController _noteController;

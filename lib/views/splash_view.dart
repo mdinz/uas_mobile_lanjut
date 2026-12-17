@@ -1,17 +1,18 @@
 import 'package:flutter/material.dart';
 
-import '../services/auth_service.dart';
-import '../services/preference_service.dart';
 import '../theme/app_theme.dart';
+import '../viewmodels/splash_viewmodel.dart';
 
-class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key});
+class SplashView extends StatefulWidget {
+  const SplashView({super.key});
 
   @override
-  State<SplashScreen> createState() => _SplashScreenState();
+  State<SplashView> createState() => _SplashViewState();
 }
 
-class _SplashScreenState extends State<SplashScreen> {
+class _SplashViewState extends State<SplashView> {
+  final SplashViewModel _viewModel = SplashViewModel();
+
   @override
   void initState() {
     super.initState();
@@ -19,23 +20,15 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _checkSession() async {
-    await Future<void>.delayed(const Duration(seconds: 1));
-
-    var route = '/login';
-    final accessToken = await PreferenceService.getAccessToken();
-    if (accessToken != null && accessToken.isNotEmpty) {
-      try {
-        await AuthService.getCurrentUser(accessToken);
-        route = '/home';
-      } on AuthException catch (error) {
-        if (error.statusCode == 401 || error.statusCode == 403) {
-          await PreferenceService.removeAccessToken();
-        }
-      }
-    }
-
+    final route = await _viewModel.resolveInitialRoute();
     if (!mounted) return;
     Navigator.pushReplacementNamed(context, route);
+  }
+
+  @override
+  void dispose() {
+    _viewModel.dispose();
+    super.dispose();
   }
 
   @override

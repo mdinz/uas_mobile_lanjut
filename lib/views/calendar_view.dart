@@ -1,21 +1,18 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/task.dart';
-import '../services/task_service.dart';
 import '../theme/app_theme.dart';
-import 'task_form_screen.dart';
+import '../viewmodels/calendar_viewmodel.dart';
+import 'task_form_view.dart';
 
-class CalendarScreen extends StatefulWidget {
-  const CalendarScreen({super.key});
+class CalendarView extends StatefulWidget {
+  const CalendarView({super.key});
 
   @override
-  State<CalendarScreen> createState() => _CalendarScreenState();
+  State<CalendarView> createState() => _CalendarViewState();
 }
 
-class _CalendarScreenState extends State<CalendarScreen> {
-  static const String _tokenKey = 'access_token';
-
+class _CalendarViewState extends State<CalendarView> {
   static const List<String> _months = [
     'Januari',
     'Februari',
@@ -40,51 +37,22 @@ class _CalendarScreenState extends State<CalendarScreen> {
     'Min',
   ];
 
-  List<Task> _tasks = [];
-  String? _accessToken;
-  int? _userId;
-  bool _isAdmin = false;
-  bool _loading = true;
-  bool _showNoDeadline = false;
-  late DateTime _month;
-  late DateTime _selected;
+  final CalendarViewModel _viewModel = CalendarViewModel();
 
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
-    _month = DateTime(now.year, now.month);
-    _selected = DateTime(now.year, now.month, now.day);
-    _init();
+    _viewModel.init();
   }
 
-  Future<void> _init() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString(_tokenKey);
-    int? userId;
-    var isAdmin = false;
-    if (token != null && token.isNotEmpty) {
-      final user = await TaskService.fetchCurrentUser(token);
-      if (user != null) {
-        userId = (user['id'] as num?)?.toInt();
-        isAdmin = (user['role'] as String?)?.toLowerCase() == 'admin';
-      }
-    }
-    final tasks = await TaskService.loadTasks(userId: userId, isAdmin: isAdmin);
-    if (!mounted) return;
-    setState(() {
-      _accessToken = token;
-      _userId = userId;
-      _isAdmin = isAdmin;
-      _tasks = tasks;
-      _loading = false;
-    });
+  @override
+  void dispose() {
+    _viewModel.dispose();
+    super.dispose();
   }
-
-  Future<void> _persist() => TaskService.saveTasks(_tasks);
 
   void _showSnack(String message, {bool isError = false}) {
-    if (!mounted) return;
+    if (!mounted || message.isEmpty) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
@@ -93,200 +61,121 @@ class _CalendarScreenState extends State<CalendarScreen> {
     );
   }
 
-  bool _sameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
-
-  List<Task> _tasksOn(DateTime day) {
-    final list = _tasks
-        .where((t) => t.dueDate != null && _sameDay(t.dueDate!, day))
-        .toList();
-    list.sort((a, b) {
-      if (a.isDone != b.isDone) return a.isDone ? 1 : -1;
-      return a.title.toLowerCase().compareTo(b.title.toLowerCase());
-    });
-    return list;
-  }
-
-  List<Task> get _tasksWithoutDeadline {
-    final list = _tasks.where((t) => t.dueDate == null).toList();
-    list.sort((a, b) {
-      if (a.isDone != b.isDone) return a.isDone ? 1 : -1;
-      return a.title.toLowerCase().compareTo(b.title.toLowerCase());
-    });
-    return list;
-  }
-
-  String _formatDate(DateTime d) {
-    return '${d.day} ${_months[d.month - 1]} ${d.year}';
-  }
-
-  void _changeMonth(int delta) {
-    setState(() {
-      _month = DateTime(_month.year, _month.month + delta);
-    });
-  }
-
-  void _goToday() {
-    final now = DateTime.now();
-    setState(() {
-      _month = DateTime(now.year, now.month);
-      _selected = DateTime(now.year, now.month, now.day);
-    });
-  }
+  String _formatDate(DateTime d) =>
+      '${d.day} ${_months[d.month - 1]} ${d.year}';
 
   Future<void> _toggleDone(Task task) async {
-    final toggled = task.copyWith(isDone: !task.isDone);
-    final index = _tasks.indexWhere((t) => t.id == task.id);
-    if (index < 0) return;
-
-    setState(() {
-      _tasks[index] = toggled;
-    });
-
-    try {
-      await TaskService.updateTodo(task: toggled, accessToken: _accessToken);
-      await _persist();
-      _showSnack(
-        toggled.isDone ? 'Task ditandai selesai' : 'Task dikembalikan ke aktif',
-      );
-    } catch (_) {
-      await _persist();
-      _showSnack('Perubahan disimpan ke cache lokal.');
-    }
+    final msg = await _viewModel.toggleDone(task);
+    _showSnack(msg);
   }
 
   Future<void> _openTaskForm(Task task) async {
     final result = await Navigator.push<Task>(
       context,
       MaterialPageRoute(
-        builder: (_) => TaskFormScreen(
+        builder: (_) => TaskFormView(
           task: task,
-          userId: _userId ?? task.userId,
-          isAdmin: _isAdmin,
+          userId: _viewModel.userId ?? task.userId,
+          isAdmin: _viewModel.isAdmin,
         ),
       ),
     );
 
     if (result == null) return;
-
-    try {
-      final updated = await TaskService.updateTodo(
-        task: result,
-        accessToken: _accessToken,
-      );
-      if (!mounted) return;
-      setState(() {
-        final index = _tasks.indexWhere((t) => t.id == result.id);
-        if (index >= 0) _tasks[index] = updated;
-      });
-      await _persist();
-      _showSnack('Task diperbarui');
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        final index = _tasks.indexWhere((t) => t.id == result.id);
-        if (index >= 0) _tasks[index] = result;
-      });
-      await _persist();
-      _showSnack('Perubahan disimpan ke cache lokal.');
-    }
-  }
-
-  // Warna penanda di bawah tanggal: merah = ada yang telat,
-  // navy = ada yang masih aktif, tealSlate = semua selesai.
-  Color? _markerColor(DateTime day) {
-    final list = _tasksOn(day);
-    if (list.isEmpty) return null;
-    if (list.any((t) => t.isOverdue)) return AppTheme.danger;
-    if (list.any((t) => !t.isDone)) return AppTheme.navy;
-    return AppTheme.tealSlate;
+    final msg = await _viewModel.saveEditedTask(result);
+    _showSnack(msg);
   }
 
   @override
   Widget build(BuildContext context) {
-    final selectedTasks = _tasksOn(_selected);
-    final noDeadlineTasks = _tasksWithoutDeadline;
+    return ListenableBuilder(
+      listenable: _viewModel,
+      builder: (context, _) {
+        final selectedTasks = _viewModel.tasksOn(_viewModel.selected);
+        final noDeadlineTasks = _viewModel.tasksWithoutDeadline;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Kalender'),
-        actions: [
-          IconButton(
-            tooltip: 'Muat ulang',
-            onPressed: _init,
-            icon: const Icon(Icons.refresh_rounded),
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Kalender'),
+            actions: [
+              IconButton(
+                tooltip: 'Muat ulang',
+                onPressed: _viewModel.init,
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+              IconButton(
+                tooltip: 'Hari ini',
+                onPressed: _viewModel.goToday,
+                icon: const Icon(Icons.today_outlined),
+              ),
+            ],
           ),
-          IconButton(
-            tooltip: 'Hari ini',
-            onPressed: _goToday,
-            icon: const Icon(Icons.today_outlined),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: _loading
-            ? const Center(
-                child: CircularProgressIndicator(color: AppTheme.navy),
-              )
-            : Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 600),
-                  child: RefreshIndicator(
-                    onRefresh: _init,
-                    color: AppTheme.navy,
-                    child: ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                      children: [
-                        _buildCalendarCard(),
-                        const SizedBox(height: 20),
-                        Row(
+          body: SafeArea(
+            child: _viewModel.loading
+                ? const Center(
+                    child: CircularProgressIndicator(color: AppTheme.navy),
+                  )
+                : Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 600),
+                      child: RefreshIndicator(
+                        onRefresh: _viewModel.init,
+                        color: AppTheme.navy,
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
                           children: [
-                            Expanded(
-                              child: Text(
-                                _formatDate(_selected),
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppTheme.textPrimary,
+                            _buildCalendarCard(),
+                            const SizedBox(height: 20),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _formatDate(_viewModel.selected),
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppTheme.textPrimary,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppTheme.softSurface,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                '${selectedTasks.length} task',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppTheme.textSecondary,
-                                  fontWeight: FontWeight.w600,
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.softSurface,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '${selectedTasks.length} task',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppTheme.textSecondary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ),
+                            const SizedBox(height: 12),
+                            if (selectedTasks.isEmpty)
+                              _buildEmpty()
+                            else
+                              ...selectedTasks.map(_buildTaskTile),
+                            if (noDeadlineTasks.isNotEmpty) ...[
+                              const SizedBox(height: 14),
+                              _buildNoDeadlineSection(noDeadlineTasks),
+                            ],
                           ],
                         ),
-                        const SizedBox(height: 12),
-                        if (selectedTasks.isEmpty)
-                          _buildEmpty()
-                        else
-                          ...selectedTasks.map(_buildTaskTile),
-                        if (noDeadlineTasks.isNotEmpty) ...[
-                          const SizedBox(height: 14),
-                          _buildNoDeadlineSection(noDeadlineTasks),
-                        ],
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -296,7 +185,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       children: [
         InkWell(
           borderRadius: BorderRadius.circular(10),
-          onTap: () => setState(() => _showNoDeadline = !_showNoDeadline),
+          onTap: _viewModel.toggleShowNoDeadline,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: AppTheme.cardDecoration,
@@ -327,7 +216,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   ),
                 ),
                 Icon(
-                  _showNoDeadline
+                  _viewModel.showNoDeadline
                       ? Icons.keyboard_arrow_up_rounded
                       : Icons.keyboard_arrow_down_rounded,
                   color: AppTheme.textSecondary,
@@ -336,7 +225,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
             ),
           ),
         ),
-        if (_showNoDeadline) ...[
+        if (_viewModel.showNoDeadline) ...[
           const SizedBox(height: 10),
           ...tasks.map(_buildTaskTile),
         ],
@@ -345,8 +234,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 
   Widget _buildCalendarCard() {
-    final firstWeekday = DateTime(_month.year, _month.month, 1).weekday;
-    final daysInMonth = DateTime(_month.year, _month.month + 1, 0).day;
+    final month = _viewModel.month;
+    final firstWeekday = DateTime(month.year, month.month, 1).weekday;
+    final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
     final leading = firstWeekday - 1;
     final today = DateTime.now();
 
@@ -357,14 +247,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
     }
 
     for (var d = 1; d <= daysInMonth; d++) {
-      final day = DateTime(_month.year, _month.month, d);
-      final isSelected = _sameDay(day, _selected);
-      final isToday = _sameDay(day, today);
-      final marker = _markerColor(day);
+      final day = DateTime(month.year, month.month, d);
+      final isSelected = _viewModel.sameDay(day, _viewModel.selected);
+      final isToday = _viewModel.sameDay(day, today);
+      final marker = _viewModel.markerColor(day);
 
       cells.add(
         GestureDetector(
-          onTap: () => setState(() => _selected = day),
+          onTap: () => _viewModel.selectDay(day),
           child: Container(
             margin: const EdgeInsets.all(3),
             decoration: BoxDecoration(
@@ -414,13 +304,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
             children: [
               IconButton(
                 tooltip: 'Bulan sebelumnya',
-                onPressed: () => _changeMonth(-1),
+                onPressed: () => _viewModel.changeMonth(-1),
                 icon: const Icon(Icons.chevron_left_rounded),
                 color: AppTheme.textPrimary,
               ),
               Expanded(
                 child: Text(
-                  '${_months[_month.month - 1]} ${_month.year}',
+                  '${_months[month.month - 1]} ${month.year}',
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 16,
@@ -431,7 +321,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               ),
               IconButton(
                 tooltip: 'Bulan berikutnya',
-                onPressed: () => _changeMonth(1),
+                onPressed: () => _viewModel.changeMonth(1),
                 icon: const Icon(Icons.chevron_right_rounded),
                 color: AppTheme.textPrimary,
               ),

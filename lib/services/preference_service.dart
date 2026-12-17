@@ -32,15 +32,11 @@ class PreferenceService {
     final preferences = await SharedPreferences.getInstance();
     final raw = preferences.getString(_profileCacheKey);
     if (raw == null || raw.isEmpty) return null;
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map<String, dynamic>) {
-        return UserModel.fromJson(decoded);
-      }
-    } catch (_) {
-      // Abaikan cache yang rusak.
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Cache user tidak valid.');
     }
-    return null;
+    return UserModel.fromJson(decoded);
   }
 
   static Future<void> removeCachedUser() async {

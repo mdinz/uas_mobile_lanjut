@@ -1,55 +1,56 @@
 class UserModel {
   const UserModel({
     required this.id,
-    required this.username,
-    required this.firstName,
-    required this.lastName,
+    required this.name,
     required this.email,
-    required this.image,
+    required this.phone,
     required this.role,
+    required this.isActive,
+    required this.avatarUrl,
   });
 
   final int id;
-  final String username;
-  final String firstName;
-  final String lastName;
+  final String name;
   final String email;
-  final String image;
+  final String? phone;
   final String role;
+  final bool isActive;
+  final String? avatarUrl;
 
   bool get isAdmin => role.toLowerCase() == 'admin';
 
-  String get fullName {
-    final combined = '$firstName $lastName'.trim();
-    if (combined.isNotEmpty) return combined;
-    if (username.isNotEmpty) return username;
-    return 'User';
-  }
+  String get fullName => name;
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'username': username,
-        'firstName': firstName,
-        'lastName': lastName,
-        'email': email,
-        'image': image,
-        'role': role,
-      };
+    'id': id,
+    'name': name,
+    'email': email,
+    'phone': phone,
+    'role': role,
+    'is_active': isActive,
+    'avatar_url': avatarUrl,
+  };
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
     final id = json['id'];
+    final isActive = json['is_active'];
     if (id is! num) {
       throw const FormatException('Data user tidak memiliki id yang valid.');
+    }
+    if (isActive is! bool) {
+      throw const FormatException(
+        'Data user tidak memiliki is_active yang valid.',
+      );
     }
 
     return UserModel(
       id: id.toInt(),
-      username: _requiredString(json, 'username'),
-      firstName: _requiredString(json, 'firstName'),
-      lastName: _requiredString(json, 'lastName'),
+      name: _requiredString(json, 'name'),
       email: _requiredString(json, 'email'),
-      image: _requiredString(json, 'image'),
+      phone: _optionalString(json, 'phone'),
       role: _requiredString(json, 'role'),
+      isActive: isActive,
+      avatarUrl: _optionalString(json, 'avatar_url'),
     );
   }
 
@@ -57,5 +58,11 @@ class UserModel {
     final value = json[key];
     if (value is String) return value;
     throw FormatException('Data user tidak memiliki $key yang valid.');
+  }
+
+  static String? _optionalString(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    if (value == null || value is String) return value as String?;
+    throw FormatException('Data user memiliki $key yang tidak valid.');
   }
 }

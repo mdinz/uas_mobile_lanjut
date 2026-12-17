@@ -12,13 +12,13 @@ class LoginView extends StatefulWidget {
 
 class _LoginViewState extends State<LoginView> {
   final _formKey = GlobalKey<FormState>();
-  final _usernameController = TextEditingController();
+  final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final LoginViewModel _viewModel = LoginViewModel();
 
   @override
   void dispose() {
-    _usernameController.dispose();
+    _emailController.dispose();
     _passwordController.dispose();
     _viewModel.dispose();
     super.dispose();
@@ -28,7 +28,7 @@ class _LoginViewState extends State<LoginView> {
     if (!_formKey.currentState!.validate()) return;
 
     final success = await _viewModel.login(
-      username: _usernameController.text,
+      email: _emailController.text,
       password: _passwordController.text,
     );
 
@@ -52,13 +52,16 @@ class _LoginViewState extends State<LoginView> {
       builder: (context, _) {
         return Scaffold(
           appBar: AppBar(
-            title: const Text('TaskMate Sign In'),
+            title: const Text('Login Mola Store'),
             automaticallyImplyLeading: false,
           ),
           body: SafeArea(
             child: Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 24,
+                ),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 430),
                   child: Form(
@@ -124,7 +127,7 @@ class _LoginViewState extends State<LoginView> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text(
-                                'Username',
+                                'Email',
                                 style: TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w600,
@@ -133,14 +136,17 @@ class _LoginViewState extends State<LoginView> {
                               ),
                               const SizedBox(height: 8),
                               TextFormField(
-                                controller: _usernameController,
+                                controller: _emailController,
+                                keyboardType: TextInputType.emailAddress,
+                                autofillHints: const [AutofillHints.email],
                                 decoration: AppTheme.inputDecoration(
-                                  hint: 'Masukkan username (mis. emilys)',
-                                  icon: Icons.person_outline,
+                                  hint: 'nama@email.com',
+                                  icon: Icons.email_outlined,
                                 ),
                                 validator: (value) {
-                                  if (value == null || value.trim().isEmpty) {
-                                    return 'Username tidak boleh kosong';
+                                  final email = value?.trim() ?? '';
+                                  if (email.isEmpty || !email.contains('@')) {
+                                    return 'Masukkan email yang valid';
                                   }
                                   return null;
                                 },
@@ -187,11 +193,15 @@ class _LoginViewState extends State<LoginView> {
                                 width: double.infinity,
                                 height: 48,
                                 child: ElevatedButton.icon(
-                                  onPressed:
-                                      _viewModel.isLoading ? null : _login,
+                                  onPressed: _viewModel.isLoading
+                                      ? null
+                                      : _login,
                                   icon: _viewModel.isLoading
                                       ? const SizedBox.shrink()
-                                      : const Icon(Icons.login_rounded, size: 18),
+                                      : const Icon(
+                                          Icons.login_rounded,
+                                          size: 18,
+                                        ),
                                   label: _viewModel.isLoading
                                       ? const SizedBox(
                                           width: 20,
@@ -220,7 +230,7 @@ class _LoginViewState extends State<LoginView> {
                             border: Border.all(color: AppTheme.border),
                           ),
                           child: const Text(
-                            'Akun demo:\nAdmin: emilys / emilyspass\nUser: averyp / averyppass',
+                            'Akun demo Admin:\nadmin@tokodemo.test / password123',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 12.5,
@@ -229,6 +239,11 @@ class _LoginViewState extends State<LoginView> {
                               height: 1.45,
                             ),
                           ),
+                        ),
+                        TextButton(
+                          onPressed: () =>
+                              Navigator.pushNamed(context, '/register'),
+                          child: const Text('Belum punya akun? Daftar'),
                         ),
                       ],
                     ),

@@ -19,6 +19,7 @@ class SplashViewModel extends ChangeNotifier {
     } on AuthException catch (error) {
       if (error.statusCode == 401 || error.statusCode == 403) {
         await PreferenceService.removeAccessToken();
+        await PreferenceService.removeCachedUser();
       }
       return '/login';
     }

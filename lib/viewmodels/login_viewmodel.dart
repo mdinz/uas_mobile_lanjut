@@ -18,17 +18,14 @@ class LoginViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> login({
-    required String username,
-    required String password,
-  }) async {
+  Future<bool> login({required String email, required String password}) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
       final accessToken = await AuthService.login(
-        username: username.trim(),
+        email: email.trim(),
         password: password,
       );
       await PreferenceService.saveAccessToken(accessToken);

@@ -103,7 +103,7 @@ class _TaskFormViewState extends State<TaskFormView> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(_isEdit ? 'Task Detail' : 'New Task')),
+      appBar: AppBar(title: Text(_isEdit ? 'Detail Task' : 'Task Baru')),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -173,7 +173,7 @@ class _TaskFormViewState extends State<TaskFormView> {
                     ),
                     const SizedBox(height: 20),
                     const Text(
-                      'Title',
+                      'Judul',
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.bold,
@@ -193,7 +193,7 @@ class _TaskFormViewState extends State<TaskFormView> {
                     ),
                     const SizedBox(height: 16),
                     const Text(
-                      'Description',
+                      'Catatan',
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.bold,
@@ -211,7 +211,7 @@ class _TaskFormViewState extends State<TaskFormView> {
                     const SizedBox(height: 16),
                     if (widget.isAdmin) ...[
                       const Text(
-                        'Assign to user',
+                        'Tugaskan ke pengguna',
                         style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.bold,
@@ -300,8 +300,8 @@ class _TaskFormViewState extends State<TaskFormView> {
                           ),
                           label: Text(
                             _isDone
-                                ? 'Marked as Completed'
-                                : 'Mark as Completed',
+                                ? 'Sudah Selesai'
+                                : 'Tandai Selesai',
                           ),
                         ),
                       ),

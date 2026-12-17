@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/task.dart';
+import '../models/user_model.dart';
+import '../services/auth_service.dart';
+import '../services/preference_service.dart';
 import '../services/task_service.dart';
 import '../theme/app_theme.dart';
 
 /// ViewModel untuk CalendarView: mengelola state kalender dan jadwal task.
 class CalendarViewModel extends ChangeNotifier {
-  static const String _tokenKey = 'access_token';
-
   List<Task> _tasks = [];
   String? _accessToken;
   int? _userId;
@@ -33,18 +33,21 @@ class CalendarViewModel extends ChangeNotifier {
   DateTime get selected => _selected;
 
   Future<void> init() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString(_tokenKey);
-    int? userId;
-    var isAdmin = false;
+    final token = await PreferenceService.getAccessToken();
+    UserModel? user = await PreferenceService.getCachedUser();
+
     if (token != null && token.isNotEmpty) {
-      final user = await TaskService.fetchCurrentUser(token);
-      if (user != null) {
-        userId = (user['id'] as num?)?.toInt();
-        isAdmin = (user['role'] as String?)?.toLowerCase() == 'admin';
+      try {
+        user = await AuthService.getCurrentUser(token);
+      } catch (_) {
+        // Gunakan cache user jika offline.
       }
     }
+
+    final userId = user?.id;
+    final isAdmin = user?.isAdmin ?? false;
     final tasks = await TaskService.loadTasks(userId: userId, isAdmin: isAdmin);
+
     _accessToken = token;
     _userId = userId;
     _isAdmin = isAdmin;

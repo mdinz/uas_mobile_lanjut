@@ -17,6 +17,25 @@ class UserModel {
   final String image;
   final String role;
 
+  bool get isAdmin => role.toLowerCase() == 'admin';
+
+  String get fullName {
+    final combined = '$firstName $lastName'.trim();
+    if (combined.isNotEmpty) return combined;
+    if (username.isNotEmpty) return username;
+    return 'User';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'username': username,
+        'firstName': firstName,
+        'lastName': lastName,
+        'email': email,
+        'image': image,
+        'role': role,
+      };
+
   factory UserModel.fromJson(Map<String, dynamic> json) {
     final id = json['id'];
     if (id is! num) {

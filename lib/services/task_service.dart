@@ -10,7 +10,6 @@ class TaskService {
   static const String baseUrl = 'https://dummyjson.com';
   static const String _cacheKey = 'tasks';
   static const String _deletedTaskIdsKey = 'deleted_task_ids';
-  static const String _accessTokenKey = 'access_token';
 
   static Map<String, String> _headers({String? accessToken}) {
     final headers = <String, String>{'Content-Type': 'application/json'};
@@ -18,26 +17,6 @@ class TaskService {
       headers['Authorization'] = 'Bearer $accessToken';
     }
     return headers;
-  }
-
-  /// Ambil access token dari SharedPreferences (sesuai pola PreferenceService).
-  static Future<String?> getAccessToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_accessTokenKey);
-  }
-
-  /// Ambil data user yang sedang login (termasuk id & role) dari `/auth/me`.
-  static Future<Map<String, dynamic>?> fetchCurrentUser(
-    String accessToken,
-  ) async {
-    final response = await http.get(
-      Uri.parse('$baseUrl/auth/me'),
-      headers: _headers(accessToken: accessToken),
-    );
-    if (response.statusCode == 200) {
-      return jsonDecode(response.body) as Map<String, dynamic>;
-    }
-    return null;
   }
 
   /// GET (Read): Ambil daftar todos dari DummyJSON.

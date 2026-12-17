@@ -406,7 +406,7 @@ class _HomeViewState extends State<HomeView> {
     return Row(
       children: [
         const Text(
-          'All Tasks',
+          'Semua Tugas',
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.bold,
@@ -574,7 +574,7 @@ class _HomeViewState extends State<HomeView> {
                       ] else ...[
                         const SizedBox(height: 2),
                         Text(
-                          task.isDone ? 'Completed' : 'Tap to view detail',
+                          task.isDone ? 'Selesai' : 'Ketuk untuk lihat detail',
                           style: const TextStyle(
                             fontSize: 12,
                             color: AppTheme.textSecondary,

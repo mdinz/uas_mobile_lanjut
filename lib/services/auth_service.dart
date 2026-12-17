@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/user_model.dart';
 import 'preference_service.dart';
@@ -55,10 +54,17 @@ class AuthService {
     );
     final data = _decodeResponse(response, operation: 'Validasi sesi');
     try {
-      return UserModel.fromJson(data);
+      final user = UserModel.fromJson(data);
+      await PreferenceService.saveCachedUser(user);
+      return user;
     } on FormatException catch (error) {
       throw AuthException(error.message, statusCode: response.statusCode);
     }
+  }
+
+  static Future<void> logout() async {
+    await PreferenceService.removeAccessToken();
+    await PreferenceService.removeCachedUser();
   }
 
   static Map<String, dynamic> _decodeResponse(
@@ -105,21 +111,5 @@ class AuthService {
     } on TimeoutException {
       throw const AuthException('Koneksi ke DummyJSON melewati batas waktu.');
     }
-  }
-
-  static Future<void> logout() async {
-    await PreferenceService.removeAccessToken();
-    final preferences = await SharedPreferences.getInstance();
-    await preferences.setBool('isLoggedIn', false);
-  }
-
-  static Future<String?> getUserEmail() async {
-    final preferences = await SharedPreferences.getInstance();
-    return preferences.getString('registeredEmail');
-  }
-
-  static Future<String?> getUserName() async {
-    final preferences = await SharedPreferences.getInstance();
-    return preferences.getString('registeredName');
   }
 }

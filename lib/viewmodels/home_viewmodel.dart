@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 
 import '../models/task.dart';
+import '../models/user_model.dart';
 import '../services/auth_service.dart';
+import '../services/preference_service.dart';
 import '../services/task_service.dart';
 
 enum TaskFilter { all, active, done }
@@ -9,7 +11,7 @@ enum TaskFilter { all, active, done }
 /// ViewModel untuk HomeView: mengelola state daftar task, filter, dan CRUD API.
 class HomeViewModel extends ChangeNotifier {
   List<Task> _tasks = [];
-  String _userName = '';
+  String _userName = 'User';
   String _userRole = 'user';
   int _userId = 1;
   String? _accessToken;
@@ -62,52 +64,43 @@ class HomeViewModel extends ChangeNotifier {
     _loading = true;
     notifyListeners();
 
-    String name = 'User';
-    String role = 'user';
-    int userId = 1;
+    final cachedUser = await PreferenceService.getCachedUser();
+    UserModel? activeUser = cachedUser;
     String? token;
 
     try {
-      token = await TaskService.getAccessToken();
+      token = await PreferenceService.getAccessToken();
       if (token != null && token.isNotEmpty) {
-        final me = await TaskService.fetchCurrentUser(token);
-        if (me != null) {
-          userId = (me['id'] as num?)?.toInt() ?? 1;
-          role = (me['role'] as String?) ?? 'user';
-          final first = (me['firstName'] as String?) ?? '';
-          final last = (me['lastName'] as String?) ?? '';
-          final fullName = '$first $last'.trim();
-          name = fullName.isNotEmpty
-              ? fullName
-              : ((me['username'] as String?) ?? 'User');
-        }
-      } else {
-        name = (await AuthService.getUserName()) ?? 'User';
+        activeUser = await AuthService.getCurrentUser(token);
       }
 
+      final userId = activeUser?.id ?? 1;
+      final isAdmin = activeUser?.isAdmin ?? false;
       final fetched = await TaskService.fetchTodos(
         userId: userId,
-        isAdmin: role.toLowerCase() == 'admin',
+        isAdmin: isAdmin,
         accessToken: token,
       );
 
       _accessToken = token;
       _userId = userId;
-      _userRole = role;
-      _userName = name;
+      _userRole = activeUser?.role ?? 'user';
+      _userName = activeUser?.fullName ?? 'User';
       _tasks = fetched;
       _loading = false;
       notifyListeners();
       return null;
     } catch (_) {
+      final userId = activeUser?.id ?? 1;
+      final isAdmin = activeUser?.isAdmin ?? false;
       final cached = await TaskService.loadTasks(
         userId: userId,
-        isAdmin: role.toLowerCase() == 'admin',
+        isAdmin: isAdmin,
       );
       _accessToken = token;
       _userId = userId;
-      _userRole = role;
-      _userName = name;
+      _userRole = activeUser?.role ?? 'user';
+      _userName = activeUser?.fullName ?? 'User';
       _tasks = cached;
       _loading = false;
       notifyListeners();

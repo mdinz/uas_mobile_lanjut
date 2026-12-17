@@ -95,7 +95,7 @@ class _LoginViewState extends State<LoginView> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Welcome Back!',
+                                      'Selamat Datang!',
                                       style: TextStyle(
                                         fontSize: 19,
                                         fontWeight: FontWeight.bold,
@@ -104,7 +104,7 @@ class _LoginViewState extends State<LoginView> {
                                     ),
                                     SizedBox(height: 2),
                                     Text(
-                                      'Sign in to manage your academic tasks',
+                                      'Masuk untuk mengelola tugas Anda',
                                       style: TextStyle(
                                         fontSize: 12.5,
                                         color: AppTheme.textSecondary,
@@ -135,7 +135,7 @@ class _LoginViewState extends State<LoginView> {
                               TextFormField(
                                 controller: _usernameController,
                                 decoration: AppTheme.inputDecoration(
-                                  hint: 'Enter your username (e.g. emilys)',
+                                  hint: 'Masukkan username (mis. emilys)',
                                   icon: Icons.person_outline,
                                 ),
                                 validator: (value) {
@@ -159,7 +159,7 @@ class _LoginViewState extends State<LoginView> {
                                 controller: _passwordController,
                                 obscureText: _viewModel.obscurePassword,
                                 decoration: AppTheme.inputDecoration(
-                                  hint: 'Enter your password',
+                                  hint: 'Masukkan password',
                                   icon: Icons.lock_outline,
                                   suffixIcon: IconButton(
                                     onPressed: _viewModel.toggleObscurePassword,

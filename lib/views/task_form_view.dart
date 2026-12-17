@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/task.dart';
 import '../theme/app_theme.dart';
+import '../utils/date_formatter.dart';
 
 class TaskFormView extends StatefulWidget {
   final Task? task;
@@ -118,12 +119,6 @@ class _TaskFormViewState extends State<TaskFormView> {
     }
   }
 
-  String _formatDeadline(DateTime d) {
-    final hh = d.hour.toString().padLeft(2, '0');
-    final mm = d.minute.toString().padLeft(2, '0');
-    return '${d.day}/${d.month}/${d.year} • $hh:$mm';
-  }
-
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
 
@@ -209,7 +204,7 @@ class _TaskFormViewState extends State<TaskFormView> {
                           if (_dueDate != null) ...[
                             const SizedBox(height: 4),
                             Text(
-                              'Deadline: ${_formatDeadline(_dueDate!)}',
+                              'Deadline: ${DateFormatter.formatNumericDateTime(_dueDate!)}',
                               style: const TextStyle(
                                 fontSize: 12.5,
                                 color: AppTheme.textSecondary,
@@ -306,7 +301,7 @@ class _TaskFormViewState extends State<TaskFormView> {
                             label: Text(
                               _dueDate == null
                                   ? 'Pilih tanggal'
-                                  : '${_dueDate!.day}/${_dueDate!.month}/${_dueDate!.year}',
+                                  : DateFormatter.formatNumericDate(_dueDate!),
                             ),
                           ),
                         ),
@@ -318,7 +313,7 @@ class _TaskFormViewState extends State<TaskFormView> {
                             label: Text(
                               _dueDate == null
                                   ? 'Pilih jam'
-                                  : '${_dueDate!.hour.toString().padLeft(2, '0')}:${_dueDate!.minute.toString().padLeft(2, '0')}',
+                                  : DateFormatter.formatTime(_dueDate!),
                             ),
                           ),
                         ),

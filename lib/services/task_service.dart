@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -5,9 +6,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/task.dart';
 
+class TaskException implements Exception {
+  const TaskException(this.message, {this.statusCode});
+
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() => message;
+}
+
 /// Service untuk mengelola CRUD Todos ke DummyJSON API dan cache lokal.
 class TaskService {
   static const String baseUrl = 'https://dummyjson.com';
+  static const Duration _requestTimeout = Duration(seconds: 15);
   static const String _cacheKey = 'tasks';
   static const String _deletedTaskIdsKey = 'deleted_task_ids';
 
@@ -19,24 +31,47 @@ class TaskService {
     return headers;
   }
 
+  static Future<http.Response> _send(
+    Future<http.Response> request,
+    http.Client? injectedClient,
+  ) async {
+    try {
+      return await request.timeout(_requestTimeout);
+    } on http.ClientException catch (error) {
+      throw TaskException('Tidak dapat terhubung ke DummyJSON: ${error.message}');
+    } on TimeoutException {
+      throw const TaskException('Koneksi ke DummyJSON melewati batas waktu.');
+    } finally {
+      if (injectedClient == null) {
+        // Request one-shot menggunakan fungsi top-level http tidak perlu close.
+      }
+    }
+  }
+
   /// GET (Read): Ambil daftar todos dari DummyJSON.
   /// Admin melihat semua todos (`/todos`), sedangkan User hanya miliknya (`/todos/user/{id}`).
   static Future<List<Task>> fetchTodos({
     int? userId,
     bool isAdmin = false,
     String? accessToken,
+    http.Client? client,
   }) async {
     final endpoint = (!isAdmin && userId != null)
         ? '$baseUrl/todos/user/$userId'
         : '$baseUrl/todos?limit=30';
 
-    final response = await http.get(
-      Uri.parse(endpoint),
-      headers: _headers(accessToken: accessToken),
+    final uri = Uri.parse(endpoint);
+    final headers = _headers(accessToken: accessToken);
+    final response = await _send(
+      client != null ? client.get(uri, headers: headers) : http.get(uri, headers: headers),
+      client,
     );
 
     if (response.statusCode != 200) {
-      throw Exception('Gagal mengambil todos (${response.statusCode})');
+      throw TaskException(
+        'Gagal mengambil todos (${response.statusCode})',
+        statusCode: response.statusCode,
+      );
     }
 
     final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -51,15 +86,26 @@ class TaskService {
   }
 
   /// POST (Create): Tambah todo baru ke DummyJSON (`/todos/add`).
-  static Future<Task> addTodo({required Task task, String? accessToken}) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/todos/add'),
-      headers: _headers(accessToken: accessToken),
-      body: jsonEncode(task.toDummyJson()),
+  static Future<Task> addTodo({
+    required Task task,
+    String? accessToken,
+    http.Client? client,
+  }) async {
+    final uri = Uri.parse('$baseUrl/todos/add');
+    final headers = _headers(accessToken: accessToken);
+    final body = jsonEncode(task.toDummyJson());
+    final response = await _send(
+      client != null
+          ? client.post(uri, headers: headers, body: body)
+          : http.post(uri, headers: headers, body: body),
+      client,
     );
 
     if (response.statusCode != 200 && response.statusCode != 201) {
-      throw Exception('Gagal menambah todo (${response.statusCode})');
+      throw TaskException(
+        'Gagal menambah todo (${response.statusCode})',
+        statusCode: response.statusCode,
+      );
     }
 
     final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -79,11 +125,16 @@ class TaskService {
   static Future<Task> updateTodo({
     required Task task,
     String? accessToken,
+    http.Client? client,
   }) async {
-    final response = await http.put(
-      Uri.parse('$baseUrl/todos/${task.id}'),
-      headers: _headers(accessToken: accessToken),
-      body: jsonEncode({'todo': task.title, 'completed': task.isDone}),
+    final uri = Uri.parse('$baseUrl/todos/${task.id}');
+    final headers = _headers(accessToken: accessToken);
+    final body = jsonEncode({'todo': task.title, 'completed': task.isDone});
+    final response = await _send(
+      client != null
+          ? client.put(uri, headers: headers, body: body)
+          : http.put(uri, headers: headers, body: body),
+      client,
     );
 
     late final Task updated;
@@ -100,7 +151,10 @@ class TaskService {
     } else if (response.statusCode == 404) {
       updated = task;
     } else {
-      throw Exception('Gagal memperbarui todo (${response.statusCode})');
+      throw TaskException(
+        'Gagal memperbarui todo (${response.statusCode})',
+        statusCode: response.statusCode,
+      );
     }
 
     await saveTasks([updated]);
@@ -111,14 +165,22 @@ class TaskService {
   static Future<void> deleteTodo({
     required String id,
     String? accessToken,
+    http.Client? client,
   }) async {
-    final response = await http.delete(
-      Uri.parse('$baseUrl/todos/$id'),
-      headers: _headers(accessToken: accessToken),
+    final uri = Uri.parse('$baseUrl/todos/$id');
+    final headers = _headers(accessToken: accessToken);
+    final response = await _send(
+      client != null
+          ? client.delete(uri, headers: headers)
+          : http.delete(uri, headers: headers),
+      client,
     );
 
     if (response.statusCode != 200 && response.statusCode != 404) {
-      throw Exception('Gagal menghapus todo (${response.statusCode})');
+      throw TaskException(
+        'Gagal menghapus todo (${response.statusCode})',
+        statusCode: response.statusCode,
+      );
     }
     await _deleteTaskFromCache(id);
   }

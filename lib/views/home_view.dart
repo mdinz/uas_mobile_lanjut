@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/task.dart';
 import '../theme/app_theme.dart';
+import '../utils/date_formatter.dart';
 import '../viewmodels/home_viewmodel.dart';
 import '../widgets/task_stats_row.dart';
 import 'task_form_view.dart';
@@ -41,16 +42,6 @@ class _HomeViewState extends State<HomeView> {
         backgroundColor: isError ? AppTheme.danger : AppTheme.snackDark,
       ),
     );
-  }
-
-  String _formatDate(DateTime d) {
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
-    ];
-    final hh = d.hour.toString().padLeft(2, '0');
-    final mm = d.minute.toString().padLeft(2, '0');
-    return '${d.day} ${months[d.month - 1]} ${d.year} • $hh:$mm';
   }
 
   String _greeting() {
@@ -646,7 +637,7 @@ class _HomeViewState extends State<HomeView> {
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  _formatDate(task.dueDate!) +
+                                  DateFormatter.formatShortDateTime(task.dueDate!) +
                                       (task.isOverdue ? ' • Terlambat' : ''),
                                   style: TextStyle(
                                     fontSize: 12,

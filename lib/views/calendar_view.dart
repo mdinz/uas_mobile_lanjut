@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/task.dart';
 import '../theme/app_theme.dart';
+import '../utils/date_formatter.dart';
 import '../viewmodels/calendar_viewmodel.dart';
 import 'task_form_view.dart';
 
@@ -13,20 +14,6 @@ class CalendarView extends StatefulWidget {
 }
 
 class _CalendarViewState extends State<CalendarView> {
-  static const List<String> _months = [
-    'Januari',
-    'Februari',
-    'Maret',
-    'April',
-    'Mei',
-    'Juni',
-    'Juli',
-    'Agustus',
-    'September',
-    'Oktober',
-    'November',
-    'Desember',
-  ];
   static const List<String> _weekdays = [
     'Sen',
     'Sel',
@@ -60,9 +47,6 @@ class _CalendarViewState extends State<CalendarView> {
       ),
     );
   }
-
-  String _formatDate(DateTime d) =>
-      '${d.day} ${_months[d.month - 1]} ${d.year}';
 
   Future<void> _toggleDone(Task task) async {
     final msg = await _viewModel.toggleDone(task);
@@ -131,7 +115,7 @@ class _CalendarViewState extends State<CalendarView> {
                               children: [
                                 Expanded(
                                   child: Text(
-                                    _formatDate(_viewModel.selected),
+                                    DateFormatter.formatFullDate(_viewModel.selected),
                                     style: const TextStyle(
                                       fontSize: 16,
                                       fontWeight: FontWeight.bold,
@@ -310,7 +294,7 @@ class _CalendarViewState extends State<CalendarView> {
               ),
               Expanded(
                 child: Text(
-                  '${_months[month.month - 1]} ${month.year}',
+                  DateFormatter.formatMonthYear(month),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 16,
@@ -453,7 +437,7 @@ class _CalendarViewState extends State<CalendarView> {
                     if (task.dueDate != null) ...[
                       const SizedBox(height: 2),
                       Text(
-                        'Jam ${task.dueDate!.hour.toString().padLeft(2, '0')}:${task.dueDate!.minute.toString().padLeft(2, '0')}${task.isOverdue ? ' • Terlambat' : ''}',
+                        'Jam ${DateFormatter.formatTime(task.dueDate!)}${task.isOverdue ? ' • Terlambat' : ''}',
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,

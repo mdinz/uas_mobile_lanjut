@@ -235,6 +235,10 @@ class _HomeViewState extends State<HomeView> {
                               done: _viewModel.doneCount,
                               overdue: _viewModel.overdueCount,
                             ),
+                            if (_viewModel.showReminder) ...[
+                              const SizedBox(height: 12),
+                              _buildReminderBanner(),
+                            ],
                             const SizedBox(height: 20),
                             _buildFilterHeader(),
                             const SizedBox(height: 12),
@@ -366,6 +370,88 @@ class _HomeViewState extends State<HomeView> {
               minHeight: 7,
               backgroundColor: AppTheme.softSurface,
               valueColor: const AlwaysStoppedAnimation(AppTheme.navy),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReminderBanner() {
+    final overdue = _viewModel.overdueTasks;
+    final dueToday = _viewModel.dueTodayTasks;
+    final hasOverdue = overdue.isNotEmpty;
+    final accent = hasOverdue ? AppTheme.danger : AppTheme.warning;
+
+    final parts = <String>[];
+    if (overdue.isNotEmpty) {
+      parts.add('${overdue.length} task terlambat');
+    }
+    if (dueToday.isNotEmpty) {
+      parts.add('${dueToday.length} task deadline hari ini');
+    }
+    final urgentTask = hasOverdue ? overdue.first : dueToday.first;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+              Icons.notifications_active_outlined,
+              color: accent,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: InkWell(
+              onTap: () => _viewModel.setFilter(TaskFilter.active),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Pengingat Tugas: ${parts.join(' • ')}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: accent,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Prioritas: "${urgentTask.title}"',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Tutup pengingat',
+            visualDensity: VisualDensity.compact,
+            onPressed: _viewModel.dismissReminder,
+            icon: const Icon(
+              Icons.close_rounded,
+              size: 18,
+              color: AppTheme.textSecondary,
             ),
           ),
         ],

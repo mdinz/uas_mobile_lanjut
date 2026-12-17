@@ -16,6 +16,7 @@ class HomeViewModel extends ChangeNotifier {
   int _userId = 1;
   String? _accessToken;
   bool _loading = true;
+  bool _reminderDismissed = false;
   TaskFilter _filter = TaskFilter.all;
 
   List<Task> get tasks => _tasks;
@@ -32,6 +33,27 @@ class HomeViewModel extends ChangeNotifier {
   int get pendingCount => totalCount - doneCount;
   int get overdueCount => _tasks.where((t) => t.isOverdue).length;
   double get progress => totalCount == 0 ? 0.0 : doneCount / totalCount;
+
+  List<Task> get overdueTasks =>
+      _tasks.where((t) => t.isOverdue).toList();
+
+  List<Task> get dueTodayTasks {
+    final now = DateTime.now();
+    return _tasks.where((t) {
+      if (t.isDone || t.dueDate == null) return false;
+      final d = t.dueDate!;
+      return d.year == now.year && d.month == now.month && d.day == now.day;
+    }).toList();
+  }
+
+  bool get showReminder =>
+      !_reminderDismissed &&
+      (overdueTasks.isNotEmpty || dueTodayTasks.isNotEmpty);
+
+  void dismissReminder() {
+    _reminderDismissed = true;
+    notifyListeners();
+  }
 
   List<Task> get visibleTasks {
     final list = _tasks.where((t) {

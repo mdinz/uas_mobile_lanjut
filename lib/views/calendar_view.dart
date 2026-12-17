@@ -450,18 +450,19 @@ class _CalendarViewState extends State<CalendarView> {
                         ),
                       ),
                     ],
-                    if (task.isOverdue)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 2),
-                        child: Text(
-                          'Terlambat',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.danger,
-                          ),
+                    if (task.dueDate != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Jam ${task.dueDate!.hour.toString().padLeft(2, '0')}:${task.dueDate!.minute.toString().padLeft(2, '0')}${task.isOverdue ? ' • Terlambat' : ''}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: task.isOverdue
+                              ? AppTheme.danger
+                              : AppTheme.textSecondary,
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),

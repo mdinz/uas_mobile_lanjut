@@ -48,7 +48,9 @@ class _HomeViewState extends State<HomeView> {
       'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
       'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
     ];
-    return '${d.day} ${months[d.month - 1]} ${d.year}';
+    final hh = d.hour.toString().padLeft(2, '0');
+    final mm = d.minute.toString().padLeft(2, '0');
+    return '${d.day} ${months[d.month - 1]} ${d.year} • $hh:$mm';
   }
 
   String _greeting() {

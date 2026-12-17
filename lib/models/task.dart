@@ -37,9 +37,7 @@ class Task {
 
   bool get isOverdue {
     if (dueDate == null || isDone) return false;
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    return dueDate!.isBefore(today);
+    return dueDate!.isBefore(DateTime.now());
   }
 
   Map<String, dynamic> toJson() => {

@@ -73,7 +73,55 @@ class _TaskFormViewState extends State<TaskFormView> {
         );
       },
     );
-    if (picked != null) setState(() => _dueDate = picked);
+    if (picked != null) {
+      setState(() {
+        final hour = _dueDate?.hour ?? 23;
+        final minute = _dueDate?.minute ?? 59;
+        _dueDate = DateTime(picked.year, picked.month, picked.day, hour, minute);
+      });
+    }
+  }
+
+  Future<void> _pickTime() async {
+    final now = DateTime.now();
+    final initialTime = _dueDate != null
+        ? TimeOfDay(hour: _dueDate!.hour, minute: _dueDate!.minute)
+        : const TimeOfDay(hour: 23, minute: 59);
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: initialTime,
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: AppTheme.navy,
+              onPrimary: Colors.white,
+              surface: Colors.white,
+              onSurface: AppTheme.textPrimary,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked != null) {
+      setState(() {
+        final base = _dueDate ?? now;
+        _dueDate = DateTime(
+          base.year,
+          base.month,
+          base.day,
+          picked.hour,
+          picked.minute,
+        );
+      });
+    }
+  }
+
+  String _formatDeadline(DateTime d) {
+    final hh = d.hour.toString().padLeft(2, '0');
+    final mm = d.minute.toString().padLeft(2, '0');
+    return '${d.day}/${d.month}/${d.year} • $hh:$mm';
   }
 
   void _submit() {
@@ -161,7 +209,7 @@ class _TaskFormViewState extends State<TaskFormView> {
                           if (_dueDate != null) ...[
                             const SizedBox(height: 4),
                             Text(
-                              'Deadline: ${_dueDate!.day}/${_dueDate!.month}/${_dueDate!.year}',
+                              'Deadline: ${_formatDeadline(_dueDate!)}',
                               style: const TextStyle(
                                 fontSize: 12.5,
                                 color: AppTheme.textSecondary,
@@ -257,8 +305,20 @@ class _TaskFormViewState extends State<TaskFormView> {
                             icon: const Icon(Icons.event_outlined, size: 18),
                             label: Text(
                               _dueDate == null
-                                  ? 'Pilih deadline'
+                                  ? 'Pilih tanggal'
                                   : '${_dueDate!.day}/${_dueDate!.month}/${_dueDate!.year}',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _pickTime,
+                            icon: const Icon(Icons.schedule_outlined, size: 18),
+                            label: Text(
+                              _dueDate == null
+                                  ? 'Pilih jam'
+                                  : '${_dueDate!.hour.toString().padLeft(2, '0')}:${_dueDate!.minute.toString().padLeft(2, '0')}',
                             ),
                           ),
                         ),

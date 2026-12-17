@@ -16,6 +16,7 @@ class HomeView extends StatefulWidget {
 
 class _HomeViewState extends State<HomeView> {
   final HomeViewModel _viewModel = HomeViewModel();
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
@@ -25,6 +26,7 @@ class _HomeViewState extends State<HomeView> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _viewModel.dispose();
     super.dispose();
   }
@@ -232,7 +234,9 @@ class _HomeViewState extends State<HomeView> {
                               const SizedBox(height: 12),
                               _buildReminderBanner(),
                             ],
-                            const SizedBox(height: 20),
+                            const SizedBox(height: 16),
+                            _buildSearchAndUserFilter(),
+                            const SizedBox(height: 14),
                             _buildFilterHeader(),
                             const SizedBox(height: 12),
                             if (visible.isEmpty)
@@ -449,6 +453,78 @@ class _HomeViewState extends State<HomeView> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSearchAndUserFilter() {
+    final userIds = _viewModel.availableUserIds;
+    final selectedUserId = userIds.contains(_viewModel.selectedUserId)
+        ? _viewModel.selectedUserId
+        : null;
+
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _searchController,
+            onChanged: _viewModel.setSearchQuery,
+            decoration: AppTheme.inputDecoration(
+              hint: 'Cari tugas...',
+              icon: Icons.search_rounded,
+              suffixIcon: _viewModel.searchQuery.isNotEmpty
+                  ? IconButton(
+                      tooltip: 'Hapus pencarian',
+                      onPressed: () {
+                        _searchController.clear();
+                        _viewModel.setSearchQuery('');
+                      },
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: AppTheme.textSecondary,
+                      ),
+                    )
+                  : null,
+            ),
+          ),
+        ),
+        if (_viewModel.isAdmin && userIds.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: AppTheme.cardDecoration,
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<int?>(
+                value: selectedUserId,
+                icon: const Icon(
+                  Icons.filter_list_rounded,
+                  size: 18,
+                  color: AppTheme.navy,
+                ),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.textPrimary,
+                ),
+                items: [
+                  const DropdownMenuItem<int?>(
+                    value: null,
+                    child: Text('Semua User'),
+                  ),
+                  ...userIds.map(
+                    (id) => DropdownMenuItem<int?>(
+                      value: id,
+                      child: Text('User #$id'),
+                    ),
+                  ),
+                ],
+                onChanged: _viewModel.setSelectedUserId,
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 

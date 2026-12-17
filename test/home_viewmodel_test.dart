@@ -64,6 +64,10 @@ void main() {
     final vm = HomeViewModel();
     vm.setFilter(TaskFilter.active);
     expect(vm.filter, TaskFilter.active);
+    vm.setSearchQuery('telat');
+    expect(vm.searchQuery, 'telat');
+    vm.setSelectedUserId(16);
+    expect(vm.selectedUserId, 16);
     vm.dismissReminder();
     expect(vm.showReminder, isFalse);
   });

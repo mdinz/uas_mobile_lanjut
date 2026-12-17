@@ -18,6 +18,8 @@ class HomeViewModel extends ChangeNotifier {
   bool _loading = true;
   bool _reminderDismissed = false;
   TaskFilter _filter = TaskFilter.all;
+  String _searchQuery = '';
+  int? _selectedUserId;
 
   List<Task> get tasks => _tasks;
   String get userName => _userName;
@@ -26,6 +28,13 @@ class HomeViewModel extends ChangeNotifier {
   String? get accessToken => _accessToken;
   bool get loading => _loading;
   TaskFilter get filter => _filter;
+  String get searchQuery => _searchQuery;
+  int? get selectedUserId => _selectedUserId;
+
+  List<int> get availableUserIds {
+    final ids = _tasks.map((t) => t.userId).toSet().toList()..sort();
+    return ids;
+  }
 
   bool get isAdmin => _userRole.toLowerCase() == 'admin';
   int get totalCount => _tasks.length;
@@ -56,7 +65,16 @@ class HomeViewModel extends ChangeNotifier {
   }
 
   List<Task> get visibleTasks {
+    final query = _searchQuery.trim().toLowerCase();
     final list = _tasks.where((t) {
+      if (isAdmin && _selectedUserId != null && t.userId != _selectedUserId) {
+        return false;
+      }
+      if (query.isNotEmpty &&
+          !t.title.toLowerCase().contains(query) &&
+          !t.note.toLowerCase().contains(query)) {
+        return false;
+      }
       switch (_filter) {
         case TaskFilter.all:
           return true;
@@ -79,6 +97,16 @@ class HomeViewModel extends ChangeNotifier {
 
   void setFilter(TaskFilter filter) {
     _filter = filter;
+    notifyListeners();
+  }
+
+  void setSearchQuery(String query) {
+    _searchQuery = query;
+    notifyListeners();
+  }
+
+  void setSelectedUserId(int? userId) {
+    _selectedUserId = userId;
     notifyListeners();
   }
 

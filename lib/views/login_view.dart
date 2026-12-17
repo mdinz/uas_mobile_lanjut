@@ -220,12 +220,13 @@ class _LoginViewState extends State<LoginView> {
                             border: Border.all(color: AppTheme.border),
                           ),
                           child: const Text(
-                            'Akun demo: emilys / emilyspass',
+                            'Akun demo:\nAdmin: emilys / emilyspass\nUser: averyp / averyppass',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 12.5,
                               color: AppTheme.textSecondary,
                               fontWeight: FontWeight.w500,
+                              height: 1.45,
                             ),
                           ),
                         ),

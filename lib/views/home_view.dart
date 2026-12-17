@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../models/task.dart';
+import '../models/product_model.dart';
 import '../theme/app_theme.dart';
-import '../utils/date_formatter.dart';
 import '../viewmodels/home_viewmodel.dart';
-import '../widgets/task_stats_row.dart';
-import 'task_form_view.dart';
+import 'product_detail_view.dart';
+import 'product_form_view.dart';
 
 class HomeView extends StatefulWidget {
   const HomeView({super.key});
@@ -21,7 +20,7 @@ class _HomeViewState extends State<HomeView> {
   @override
   void initState() {
     super.initState();
-    _init();
+    _viewModel.init();
   }
 
   @override
@@ -29,11 +28,6 @@ class _HomeViewState extends State<HomeView> {
     _searchController.dispose();
     _viewModel.dispose();
     super.dispose();
-  }
-
-  Future<void> _init() async {
-    final warning = await _viewModel.init();
-    if (warning != null) _showSnack(warning);
   }
 
   void _showSnack(String message, {bool isError = false}) {
@@ -44,6 +38,19 @@ class _HomeViewState extends State<HomeView> {
         backgroundColor: isError ? AppTheme.danger : AppTheme.snackDark,
       ),
     );
+  }
+
+  String _formatRupiah(double value) {
+    final intVal = value.round().toString();
+    final buffer = StringBuffer();
+    for (var i = 0; i < intVal.length; i++) {
+      final revIndex = intVal.length - i;
+      buffer.write(intVal[i]);
+      if (revIndex > 1 && revIndex % 3 == 1) {
+        buffer.write('.');
+      }
+    }
+    return 'Rp $buffer';
   }
 
   String _greeting() {
@@ -57,55 +64,44 @@ class _HomeViewState extends State<HomeView> {
   Future<void> _openPage(String route) async {
     await Navigator.pushNamed(context, route);
     if (!mounted) return;
-    await _init();
+    await _viewModel.init();
   }
 
-  Future<void> _openTaskForm({Task? task}) async {
-    final result = await Navigator.push<Task>(
+  Future<void> _openProductForm({ProductModel? product}) async {
+    final payload = await Navigator.push<Map<String, dynamic>>(
       context,
       MaterialPageRoute(
-        builder: (_) => TaskFormView(
-          task: task,
-          userId: _viewModel.userId,
-          isAdmin: _viewModel.isAdmin,
+        builder: (_) => ProductFormView(
+          categories: _viewModel.categories,
+          product: product,
         ),
       ),
     );
 
-    if (result == null) return;
+    if (payload == null) return;
 
     try {
-      final message = await _viewModel.saveTask(
-        result: result,
-        isEdit: task != null,
-      );
-      _showSnack(message);
-    } catch (e) {
-      _showSnack('Gagal menyimpan ke API: $e', isError: true);
-    }
-  }
-
-  Future<void> _toggleDone(Task task) async {
-    final ok = await _viewModel.toggleDone(task);
-    if (ok) {
+      await _viewModel.saveProduct(existing: product, payload: payload);
       _showSnack(
-        !task.isDone ? 'Task ditandai selesai' : 'Task dikembalikan ke aktif',
+        product == null
+            ? 'Produk berhasil ditambahkan'
+            : 'Produk berhasil diperbarui',
       );
-    } else {
-      _showSnack('Gagal memperbarui status todo', isError: true);
+    } catch (error) {
+      _showSnack('Gagal menyimpan produk: $error', isError: true);
     }
   }
 
-  Future<bool> _confirmDelete(Task task) async {
+  Future<void> _confirmDelete(ProductModel product) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text(
-          'Hapus task?',
+          'Hapus produk?',
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
         ),
         content: Text(
-          'Task "${task.title}" akan dihapus permanen.',
+          'Produk "${product.name}" akan dihapus dari Mola Store.',
           style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13.5),
         ),
         actions: [
@@ -129,15 +125,14 @@ class _HomeViewState extends State<HomeView> {
         ],
       ),
     );
-    return ok ?? false;
-  }
 
-  Future<void> _deleteTask(Task task) async {
-    final ok = await _viewModel.deleteTask(task);
-    if (ok) {
-      _showSnack('Task dihapus');
-    } else {
-      _showSnack('Gagal menghapus todo dari API', isError: true);
+    if (ok != true) return;
+
+    try {
+      await _viewModel.deleteProduct(product);
+      _showSnack('Produk dihapus');
+    } catch (error) {
+      _showSnack('Gagal menghapus produk: $error', isError: true);
     }
   }
 
@@ -146,8 +141,6 @@ class _HomeViewState extends State<HomeView> {
     return ListenableBuilder(
       listenable: _viewModel,
       builder: (context, _) {
-        final visible = _viewModel.visibleTasks;
-
         return Scaffold(
           appBar: AppBar(
             automaticallyImplyLeading: false,
@@ -180,34 +173,36 @@ class _HomeViewState extends State<HomeView> {
                 ),
               ),
             ),
-            title: const Text('TaskMate'),
+            title: const Text('Mola Store'),
             actions: [
               IconButton(
                 tooltip: 'Muat Ulang',
-                onPressed: _init,
+                onPressed: _viewModel.init,
                 icon: const Icon(Icons.refresh_rounded),
               ),
               IconButton(
-                tooltip: 'Kalender',
-                onPressed: () => _openPage('/calendar'),
-                icon: const Icon(Icons.calendar_month_outlined),
+                tooltip: 'Profil',
+                onPressed: () => _openPage('/profile'),
+                icon: const Icon(Icons.person_outline_rounded),
               ),
             ],
           ),
-          floatingActionButton: FloatingActionButton.extended(
-            onPressed: () => _openTaskForm(),
-            backgroundColor: AppTheme.navy,
-            foregroundColor: Colors.white,
-            elevation: 2,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-            icon: const Icon(Icons.add, size: 20),
-            label: const Text(
-              'Task Baru',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
-          ),
+          floatingActionButton: _viewModel.isAdmin
+              ? FloatingActionButton.extended(
+                  onPressed: () => _openProductForm(),
+                  backgroundColor: AppTheme.navy,
+                  foregroundColor: Colors.white,
+                  elevation: 2,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  icon: const Icon(Icons.add, size: 20),
+                  label: const Text(
+                    'Tambah Produk',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                )
+              : null,
           body: SafeArea(
             child: _viewModel.loading
                 ? const Center(
@@ -215,34 +210,69 @@ class _HomeViewState extends State<HomeView> {
                   )
                 : Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 600),
+                      constraints: const BoxConstraints(maxWidth: 640),
                       child: RefreshIndicator(
-                        onRefresh: _init,
+                        onRefresh: _viewModel.init,
                         color: AppTheme.navy,
                         child: ListView(
                           padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                           children: [
-                            _buildSummaryCard(),
+                            _buildHeaderCard(),
                             const SizedBox(height: 12),
-                            TaskStatsRow(
-                              total: _viewModel.totalCount,
-                              active: _viewModel.pendingCount,
-                              done: _viewModel.doneCount,
-                              overdue: _viewModel.overdueCount,
-                            ),
-                            if (_viewModel.showReminder) ...[
-                              const SizedBox(height: 12),
-                              _buildReminderBanner(),
+                            _buildSearchBar(),
+                            const SizedBox(height: 12),
+                            if (_viewModel.categories.isNotEmpty) ...[
+                              _buildCategoryChips(),
+                              const SizedBox(height: 14),
                             ],
-                            const SizedBox(height: 16),
-                            _buildSearchAndUserFilter(),
-                            const SizedBox(height: 14),
-                            _buildFilterHeader(),
+                            if (_viewModel.errorMessage != null)
+                              _buildErrorBox(_viewModel.errorMessage!),
+                            Row(
+                              children: [
+                                const Text(
+                                  'Katalog Produk',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.textPrimary,
+                                  ),
+                                ),
+                                const Spacer(),
+                                Text(
+                                  '${_viewModel.totalProducts} produk',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppTheme.textSecondary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
                             const SizedBox(height: 12),
-                            if (visible.isEmpty)
+                            if (_viewModel.products.isEmpty)
                               _buildEmpty()
                             else
-                              ...visible.map(_buildTaskTile),
+                              ..._viewModel.products.map(_buildProductCard),
+                            if (_viewModel.hasMore) ...[
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                height: 44,
+                                child: OutlinedButton(
+                                  onPressed: _viewModel.loadingMore
+                                      ? null
+                                      : _viewModel.loadMore,
+                                  child: _viewModel.loadingMore
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Text('Muat Lebih Banyak'),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -254,201 +284,69 @@ class _HomeViewState extends State<HomeView> {
     );
   }
 
-  Widget _buildSummaryCard() {
-    final pct = (_viewModel.progress * 100).round();
+  Widget _buildHeaderCard() {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: AppTheme.cardDecoration,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              GestureDetector(
-                onTap: () => _openPage('/profile'),
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: AppTheme.softSurface,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    _viewModel.userName.isEmpty
-                        ? '?'
-                        : _viewModel.userName[0].toUpperCase(),
-                    style: const TextStyle(
-                      color: AppTheme.navy,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _greeting(),
-                      style: const TextStyle(
-                        color: AppTheme.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                    Text(
-                      _viewModel.userName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppTheme.textPrimary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: _viewModel.isAdmin
-                      ? AppTheme.navy
-                      : AppTheme.tealSlate,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  _viewModel.isAdmin ? 'ADMIN' : 'USER',
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          const Divider(height: 1, color: AppTheme.border),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                _viewModel.isAdmin ? 'Progress Semua Todos' : 'Progress Tugas',
-                style: const TextStyle(
-                  color: AppTheme.textSecondary,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              Text(
-                _viewModel.totalCount == 0
-                    ? '0%'
-                    : '${_viewModel.doneCount}/${_viewModel.totalCount} ($pct%)',
-                style: const TextStyle(
-                  color: AppTheme.navy,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              value: _viewModel.progress,
-              minHeight: 7,
-              backgroundColor: AppTheme.softSurface,
-              valueColor: const AlwaysStoppedAnimation(AppTheme.navy),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildReminderBanner() {
-    final overdue = _viewModel.overdueTasks;
-    final dueToday = _viewModel.dueTodayTasks;
-    final hasOverdue = overdue.isNotEmpty;
-    final accent = hasOverdue ? AppTheme.danger : AppTheme.warning;
-
-    final parts = <String>[];
-    if (overdue.isNotEmpty) {
-      parts.add('${overdue.length} task terlambat');
-    }
-    if (dueToday.isNotEmpty) {
-      parts.add('${dueToday.length} task deadline hari ini');
-    }
-    final urgentTask = hasOverdue ? overdue.first : dueToday.first;
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: accent.withValues(alpha: 0.35)),
-      ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 38,
-            height: 38,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.14),
+              color: AppTheme.softSurface,
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Icon(
-              Icons.notifications_active_outlined,
-              color: accent,
-              size: 20,
+            alignment: Alignment.center,
+            child: Text(
+              _viewModel.userName.isEmpty
+                  ? '?'
+                  : _viewModel.userName[0].toUpperCase(),
+              style: const TextStyle(
+                color: AppTheme.navy,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: InkWell(
-              onTap: () => _viewModel.setFilter(TaskFilter.active),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Pengingat Tugas: ${parts.join(' • ')}',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: accent,
-                    ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _greeting(),
+                  style: const TextStyle(
+                    color: AppTheme.textSecondary,
+                    fontSize: 12,
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Prioritas: "${urgentTask.title}"',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: AppTheme.textPrimary,
-                    ),
+                ),
+                Text(
+                  _viewModel.userName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-          IconButton(
-            tooltip: 'Tutup pengingat',
-            visualDensity: VisualDensity.compact,
-            onPressed: _viewModel.dismissReminder,
-            icon: const Icon(
-              Icons.close_rounded,
-              size: 18,
-              color: AppTheme.textSecondary,
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: _viewModel.isAdmin ? AppTheme.navy : AppTheme.tealSlate,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              _viewModel.isAdmin ? 'ADMIN' : 'CUSTOMER',
+              style: const TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
             ),
           ),
         ],
@@ -456,88 +354,41 @@ class _HomeViewState extends State<HomeView> {
     );
   }
 
-  Widget _buildSearchAndUserFilter() {
-    final userIds = _viewModel.availableUserIds;
-    final selectedUserId = userIds.contains(_viewModel.selectedUserId)
-        ? _viewModel.selectedUserId
-        : null;
-
-    return Row(
-      children: [
-        Expanded(
-          child: TextField(
-            controller: _searchController,
-            onChanged: _viewModel.setSearchQuery,
-            decoration: AppTheme.inputDecoration(
-              hint: 'Cari tugas...',
-              icon: Icons.search_rounded,
-              suffixIcon: _viewModel.searchQuery.isNotEmpty
-                  ? IconButton(
-                      tooltip: 'Hapus pencarian',
-                      onPressed: () {
-                        _searchController.clear();
-                        _viewModel.setSearchQuery('');
-                      },
-                      icon: const Icon(
-                        Icons.close_rounded,
-                        size: 18,
-                        color: AppTheme.textSecondary,
-                      ),
-                    )
-                  : null,
-            ),
-          ),
-        ),
-        if (_viewModel.isAdmin && userIds.isNotEmpty) ...[
-          const SizedBox(width: 8),
-          Container(
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: AppTheme.cardDecoration,
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<int?>(
-                value: selectedUserId,
+  Widget _buildSearchBar() {
+    return TextField(
+      controller: _searchController,
+      onChanged: _viewModel.search,
+      decoration: AppTheme.inputDecoration(
+        hint: 'Cari nama atau SKU produk (min. 2 huruf)...',
+        icon: Icons.search_rounded,
+        suffixIcon: _viewModel.searchQuery.isNotEmpty
+            ? IconButton(
+                tooltip: 'Hapus pencarian',
+                onPressed: () {
+                  _searchController.clear();
+                  _viewModel.search('');
+                },
                 icon: const Icon(
-                  Icons.filter_list_rounded,
+                  Icons.close_rounded,
                   size: 18,
-                  color: AppTheme.navy,
+                  color: AppTheme.textSecondary,
                 ),
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.textPrimary,
-                ),
-                items: [
-                  const DropdownMenuItem<int?>(
-                    value: null,
-                    child: Text('Semua User'),
-                  ),
-                  ...userIds.map(
-                    (id) => DropdownMenuItem<int?>(
-                      value: id,
-                      child: Text('User #$id'),
-                    ),
-                  ),
-                ],
-                onChanged: _viewModel.setSelectedUserId,
-              ),
-            ),
-          ),
-        ],
-      ],
+              )
+            : null,
+      ),
     );
   }
 
-  Widget _buildFilterHeader() {
-    Widget chip(String label, TaskFilter f) {
-      final selected = _viewModel.filter == f;
+  Widget _buildCategoryChips() {
+    Widget chip(String label, int? categoryId) {
+      final selected = _viewModel.selectedCategoryId == categoryId;
       return Padding(
-        padding: const EdgeInsets.only(left: 6),
+        padding: const EdgeInsets.only(right: 8),
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          onTap: () => _viewModel.setFilter(f),
+          onTap: () => _viewModel.selectCategory(categoryId),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: BoxDecoration(
               color: selected ? AppTheme.navy : AppTheme.surface,
               borderRadius: BorderRadius.circular(8),
@@ -558,21 +409,30 @@ class _HomeViewState extends State<HomeView> {
       );
     }
 
-    return Row(
-      children: [
-        const Text(
-          'Semua Tugas',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            color: AppTheme.textPrimary,
-          ),
-        ),
-        const Spacer(),
-        chip('Semua', TaskFilter.all),
-        chip('Aktif', TaskFilter.active),
-        chip('Selesai', TaskFilter.done),
-      ],
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          chip('Semua', null),
+          ..._viewModel.categories.map((c) => chip(c.name, c.id)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildErrorBox(String message) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTheme.danger.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppTheme.danger.withValues(alpha: 0.3)),
+      ),
+      child: Text(
+        message,
+        style: const TextStyle(color: AppTheme.danger, fontSize: 12.5),
+      ),
     );
   }
 
@@ -590,14 +450,14 @@ class _HomeViewState extends State<HomeView> {
               borderRadius: BorderRadius.circular(10),
             ),
             child: const Icon(
-              Icons.inbox_outlined,
+              Icons.storefront_outlined,
               size: 30,
               color: AppTheme.textSecondary,
             ),
           ),
           const SizedBox(height: 12),
           const Text(
-            'Belum ada task di sini',
+            'Produk tidak ditemukan',
             style: TextStyle(
               color: AppTheme.textSecondary,
               fontSize: 13.5,
@@ -609,135 +469,113 @@ class _HomeViewState extends State<HomeView> {
     );
   }
 
-  Widget _buildTaskTile(Task task) {
-    final hasExtra =
-        task.note.isNotEmpty || task.dueDate != null || _viewModel.isAdmin;
-
-    return Dismissible(
-      key: ValueKey(task.id),
-      direction: DismissDirection.endToStart,
-      confirmDismiss: (_) => _confirmDelete(task),
-      onDismissed: (_) => _deleteTask(task),
-      background: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.only(right: 20),
-        alignment: Alignment.centerRight,
-        decoration: BoxDecoration(
-          color: AppTheme.danger,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: const Icon(Icons.delete_outline, color: Colors.white),
-      ),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: AppTheme.cardDecoration,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => _openTaskForm(task: task),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                GestureDetector(
-                  onTap: () => _toggleDone(task),
-                  child: Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: task.isDone
-                          ? AppTheme.tealSlate
-                          : AppTheme.softSurface,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      task.isDone
-                          ? Icons.check_rounded
-                          : Icons.assignment_outlined,
-                      color: task.isDone ? Colors.white : AppTheme.navy,
-                      size: 22,
-                    ),
-                  ),
+  Widget _buildProductCard(ProductModel product) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: AppTheme.cardDecoration,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ProductDetailView(
+                product: product,
+                isAdmin: _viewModel.isAdmin,
+                onEdit: () => _openProductForm(product: product),
+                onDelete: () => _confirmDelete(product),
+              ),
+            ),
+          );
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: AppTheme.softSurface,
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        task.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: task.isDone
-                              ? AppTheme.textSecondary
-                              : AppTheme.textPrimary,
-                          decoration: task.isDone
-                              ? TextDecoration.lineThrough
-                              : null,
+                clipBehavior: Clip.antiAlias,
+                child: product.imageUrl.isEmpty
+                    ? const Icon(
+                        Icons.inventory_2_outlined,
+                        color: AppTheme.navy,
+                        size: 26,
+                      )
+                    : Image.network(
+                        product.imageUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const Icon(
+                          Icons.inventory_2_outlined,
+                          color: AppTheme.navy,
+                          size: 26,
                         ),
                       ),
-                      if (hasExtra) ...[
-                        const SizedBox(height: 3),
-                        if (_viewModel.isAdmin)
-                          Text(
-                            'User #${task.userId}',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.navy,
-                            ),
-                          ),
-                        if (task.note.isNotEmpty)
-                          Text(
-                            task.note,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: AppTheme.textSecondary,
-                            ),
-                          ),
-                        if (task.dueDate != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.event_outlined,
-                                  size: 13,
-                                  color: task.isOverdue
-                                      ? AppTheme.danger
-                                      : AppTheme.textSecondary,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  DateFormatter.formatShortDateTime(task.dueDate!) +
-                                      (task.isOverdue ? ' • Terlambat' : ''),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: task.isOverdue
-                                        ? AppTheme.danger
-                                        : AppTheme.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ] else ...[
-                        const SizedBox(height: 2),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      product.categoryName,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.navy,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      product.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
                         Text(
-                          task.isDone ? 'Selesai' : 'Ketuk untuk lihat detail',
+                          _formatRupiah(product.price),
                           style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.navy,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          'Stok: ${product.stock}',
+                          style: TextStyle(
                             fontSize: 12,
-                            color: AppTheme.textSecondary,
+                            color: product.stock > 0
+                                ? AppTheme.textSecondary
+                                : AppTheme.danger,
                           ),
                         ),
                       ],
-                    ],
+                    ),
+                  ],
+                ),
+              ),
+              if (_viewModel.isAdmin) ...[
+                IconButton(
+                  tooltip: 'Edit',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(
+                    Icons.edit_outlined,
+                    size: 19,
+                    color: AppTheme.navy,
                   ),
+                  onPressed: () => _openProductForm(product: product),
                 ),
                 IconButton(
                   tooltip: 'Hapus',
@@ -745,19 +583,17 @@ class _HomeViewState extends State<HomeView> {
                   icon: const Icon(
                     Icons.delete_outline,
                     size: 19,
-                    color: AppTheme.textMuted,
+                    color: AppTheme.danger,
                   ),
-                  onPressed: () async {
-                    if (await _confirmDelete(task)) _deleteTask(task);
-                  },
+                  onPressed: () => _confirmDelete(product),
                 ),
+              ] else
                 const Icon(
                   Icons.chevron_right_rounded,
                   color: AppTheme.textSecondary,
                   size: 20,
                 ),
-              ],
-            ),
+            ],
           ),
         ),
       ),

@@ -1,222 +1,179 @@
 import 'package:flutter/foundation.dart';
 
-import '../models/task.dart';
-import '../models/user_model.dart';
-import '../services/auth_service.dart';
+import '../models/product_model.dart';
 import '../services/preference_service.dart';
-import '../services/task_service.dart';
+import '../services/product_service.dart';
 
-enum TaskFilter { all, active, done }
-
-/// ViewModel untuk HomeView: mengelola state daftar task, filter, dan CRUD API.
+/// ViewModel untuk HomeView (Mola Store): mengelola daftar produk, kategori,
+/// pencarian, pagination, serta hak akses Admin vs Customer.
 class HomeViewModel extends ChangeNotifier {
-  List<Task> _tasks = [];
-  String _userName = 'User';
-  String _userRole = 'user';
-  int _userId = 1;
+  List<ProductModel> _products = [];
+  List<CategoryModel> _categories = [];
+  String _userName = 'Pengguna';
+  String _userRole = 'customer';
   String? _accessToken;
-  bool _loading = true;
-  bool _reminderDismissed = false;
-  TaskFilter _filter = TaskFilter.all;
+  int? _selectedCategoryId;
   String _searchQuery = '';
-  int? _selectedUserId;
+  int _currentPage = 1;
+  int _lastPage = 1;
+  int _totalProducts = 0;
+  bool _loading = true;
+  bool _loadingMore = false;
+  String? _errorMessage;
 
-  List<Task> get tasks => _tasks;
+  List<ProductModel> get products => _products;
+  List<CategoryModel> get categories => _categories;
   String get userName => _userName;
   String get userRole => _userRole;
-  int get userId => _userId;
-  String? get accessToken => _accessToken;
-  bool get loading => _loading;
-  TaskFilter get filter => _filter;
+  int? get selectedCategoryId => _selectedCategoryId;
   String get searchQuery => _searchQuery;
-  int? get selectedUserId => _selectedUserId;
-
-  List<int> get availableUserIds {
-    final ids = _tasks.map((t) => t.userId).toSet().toList()..sort();
-    return ids;
-  }
+  int get currentPage => _currentPage;
+  int get totalProducts => _totalProducts;
+  bool get hasMore => _currentPage < _lastPage;
+  bool get loading => _loading;
+  bool get loadingMore => _loadingMore;
+  String? get errorMessage => _errorMessage;
 
   bool get isAdmin => _userRole.toLowerCase() == 'admin';
-  int get totalCount => _tasks.length;
-  int get doneCount => _tasks.where((t) => t.isDone).length;
-  int get pendingCount => totalCount - doneCount;
-  int get overdueCount => _tasks.where((t) => t.isOverdue).length;
-  double get progress => totalCount == 0 ? 0.0 : doneCount / totalCount;
+  int get outOfStockCount => _products.where((p) => p.stock <= 0).length;
 
-  List<Task> get overdueTasks =>
-      _tasks.where((t) => t.isOverdue).toList();
-
-  List<Task> get dueTodayTasks {
-    final now = DateTime.now();
-    return _tasks.where((t) {
-      if (t.isDone || t.dueDate == null) return false;
-      final d = t.dueDate!;
-      return d.year == now.year && d.month == now.month && d.day == now.day;
-    }).toList();
-  }
-
-  bool get showReminder =>
-      !_reminderDismissed &&
-      (overdueTasks.isNotEmpty || dueTodayTasks.isNotEmpty);
-
-  void dismissReminder() {
-    _reminderDismissed = true;
-    notifyListeners();
-  }
-
-  List<Task> get visibleTasks {
-    final query = _searchQuery.trim().toLowerCase();
-    final list = _tasks.where((t) {
-      if (isAdmin && _selectedUserId != null && t.userId != _selectedUserId) {
-        return false;
-      }
-      if (query.isNotEmpty &&
-          !t.title.toLowerCase().contains(query) &&
-          !t.note.toLowerCase().contains(query)) {
-        return false;
-      }
-      switch (_filter) {
-        case TaskFilter.all:
-          return true;
-        case TaskFilter.active:
-          return !t.isDone;
-        case TaskFilter.done:
-          return t.isDone;
-      }
-    }).toList();
-
-    list.sort((a, b) {
-      if (a.isDone != b.isDone) return a.isDone ? 1 : -1;
-      if (a.dueDate == null && b.dueDate == null) return 0;
-      if (a.dueDate == null) return 1;
-      if (b.dueDate == null) return -1;
-      return a.dueDate!.compareTo(b.dueDate!);
-    });
-    return list;
-  }
-
-  void setFilter(TaskFilter filter) {
-    _filter = filter;
-    notifyListeners();
-  }
-
-  void setSearchQuery(String query) {
-    _searchQuery = query;
-    notifyListeners();
-  }
-
-  void setSelectedUserId(int? userId) {
-    _selectedUserId = userId;
-    notifyListeners();
-  }
-
-  Future<String?> init() async {
+  Future<void> init() async {
     _loading = true;
+    _errorMessage = null;
     notifyListeners();
-
-    final cachedUser = await PreferenceService.getCachedUser();
-    UserModel? activeUser = cachedUser;
-    String? token;
 
     try {
-      token = await PreferenceService.getAccessToken();
-      if (token != null && token.isNotEmpty) {
-        activeUser = await AuthService.getCurrentUser(token);
+      _accessToken = await PreferenceService.getAccessToken();
+      if (_accessToken != null && _accessToken!.isNotEmpty) {
+        final profile = await ProductService.fetchProfileSummary(_accessToken!);
+        if (profile != null) {
+          _userName = profile['name'] ?? 'Pengguna';
+          _userRole = profile['role'] ?? 'customer';
+        }
       }
 
-      final userId = activeUser?.id ?? 1;
-      final isAdmin = activeUser?.isAdmin ?? false;
-      final fetched = await TaskService.fetchTodos(
-        userId: userId,
-        isAdmin: isAdmin,
+      final catsFuture = ProductService.fetchCategories();
+      final prodsFuture = ProductService.fetchProducts(
+        page: 1,
+        categoryId: _selectedCategoryId,
+        keyword: _searchQuery,
+      );
+
+      final cats = await catsFuture;
+      final pageResult = await prodsFuture;
+
+      _categories = cats;
+      _products = pageResult.products;
+      _currentPage = pageResult.currentPage;
+      _lastPage = pageResult.lastPage;
+      _totalProducts = pageResult.total;
+    } catch (error) {
+      _errorMessage = error.toString();
+    } finally {
+      _loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshProducts() async {
+    _loading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final pageResult = await ProductService.fetchProducts(
+        page: 1,
+        categoryId: _selectedCategoryId,
+        keyword: _searchQuery,
+      );
+      _products = pageResult.products;
+      _currentPage = pageResult.currentPage;
+      _lastPage = pageResult.lastPage;
+      _totalProducts = pageResult.total;
+    } catch (error) {
+      _errorMessage = error.toString();
+    } finally {
+      _loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadMore() async {
+    if (_loadingMore || !hasMore) return;
+    _loadingMore = true;
+    notifyListeners();
+
+    try {
+      final pageResult = await ProductService.fetchProducts(
+        page: _currentPage + 1,
+        categoryId: _selectedCategoryId,
+        keyword: _searchQuery,
+      );
+      _products = [..._products, ...pageResult.products];
+      _currentPage = pageResult.currentPage;
+      _lastPage = pageResult.lastPage;
+      _totalProducts = pageResult.total;
+    } catch (error) {
+      _errorMessage = error.toString();
+    } finally {
+      _loadingMore = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> selectCategory(int? categoryId) async {
+    _selectedCategoryId = categoryId;
+    await refreshProducts();
+  }
+
+  Future<void> search(String keyword) async {
+    _searchQuery = keyword;
+    if (keyword.trim().length == 1) {
+      notifyListeners();
+      return;
+    }
+    await refreshProducts();
+  }
+
+  Future<void> saveProduct({
+    ProductModel? existing,
+    required Map<String, dynamic> payload,
+  }) async {
+    final token = _accessToken;
+    if (token == null || token.isEmpty) {
+      throw const ProductException('Token tidak ditemukan. Silakan login ulang.');
+    }
+
+    if (existing == null) {
+      final created = await ProductService.createProduct(
+        payload: payload,
         accessToken: token,
       );
-
-      _accessToken = token;
-      _userId = userId;
-      _userRole = activeUser?.role ?? 'user';
-      _userName = activeUser?.fullName ?? 'User';
-      _tasks = fetched;
-      _loading = false;
-      notifyListeners();
-      return null;
-    } catch (_) {
-      final userId = activeUser?.id ?? 1;
-      final isAdmin = activeUser?.isAdmin ?? false;
-      final cached = await TaskService.loadTasks(
-        userId: userId,
-        isAdmin: isAdmin,
-      );
-      _accessToken = token;
-      _userId = userId;
-      _userRole = activeUser?.role ?? 'user';
-      _userName = activeUser?.fullName ?? 'User';
-      _tasks = cached;
-      _loading = false;
-      notifyListeners();
-      return 'Gagal memuat API, menampilkan cache lokal.';
-    }
-  }
-
-  Future<String> saveTask({required Task result, required bool isEdit}) async {
-    if (!isEdit) {
-      final created = await TaskService.addTodo(
-        task: result,
-        accessToken: _accessToken,
-      );
-      _tasks.insert(0, created);
-      await TaskService.saveTasks(_tasks);
-      notifyListeners();
-      return 'Task ditambahkan dan tersimpan bersama';
+      _products = [created, ..._products];
+      _totalProducts += 1;
     } else {
-      final updated = await TaskService.updateTodo(
-        task: result,
-        accessToken: _accessToken,
+      final updated = await ProductService.updateProduct(
+        id: existing.id,
+        payload: payload,
+        accessToken: token,
       );
-      final index = _tasks.indexWhere((t) => t.id == result.id);
-      if (index >= 0) _tasks[index] = updated;
-      await TaskService.saveTasks(_tasks);
-      notifyListeners();
-      return 'Todo diperbarui';
-    }
-  }
-
-  Future<bool> toggleDone(Task task) async {
-    final toggled = task.copyWith(isDone: !task.isDone);
-    final index = _tasks.indexWhere((t) => t.id == task.id);
-    if (index >= 0) {
-      _tasks[index] = toggled;
-      notifyListeners();
-    }
-
-    try {
-      await TaskService.updateTodo(task: toggled, accessToken: _accessToken);
-      await TaskService.saveTasks(_tasks);
-      return true;
-    } catch (_) {
-      if (index >= 0) {
-        _tasks[index] = task;
-        notifyListeners();
+      final idx = _products.indexWhere((p) => p.id == existing.id);
+      if (idx >= 0) {
+        _products[idx] = updated;
       }
-      return false;
     }
-  }
-
-  Future<bool> deleteTask(Task task) async {
-    final removedIndex = _tasks.indexWhere((t) => t.id == task.id);
-    _tasks.removeWhere((t) => t.id == task.id);
     notifyListeners();
+  }
 
-    try {
-      await TaskService.deleteTodo(id: task.id, accessToken: _accessToken);
-      await TaskService.saveTasks(_tasks);
-      return true;
-    } catch (_) {
-      if (removedIndex >= 0) {
-        _tasks.insert(removedIndex, task);
-        notifyListeners();
-      }
-      return false;
+  Future<void> deleteProduct(ProductModel product) async {
+    final token = _accessToken;
+    if (token == null || token.isEmpty) {
+      throw const ProductException('Token tidak ditemukan. Silakan login ulang.');
     }
+
+    await ProductService.deleteProduct(id: product.id, accessToken: token);
+    _products.removeWhere((p) => p.id == product.id);
+    if (_totalProducts > 0) _totalProducts -= 1;
+    notifyListeners();
   }
 }

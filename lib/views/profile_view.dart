@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../viewmodels/profile_viewmodel.dart';
-import '../widgets/task_stats_row.dart';
 
 class ProfileView extends StatefulWidget {
   const ProfileView({super.key});
@@ -40,6 +39,137 @@ class _ProfileViewState extends State<ProfileView> {
     Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
   }
 
+  Future<void> _openEditProfileDialog() async {
+    final nameCtrl = TextEditingController(text: _viewModel.name);
+    final emailCtrl = TextEditingController(
+      text: _viewModel.email == '-' ? '' : _viewModel.email,
+    );
+    final phoneCtrl = TextEditingController(
+      text: _viewModel.phone == '-' ? '' : _viewModel.phone,
+    );
+    final addressCtrl = TextEditingController(
+      text: _viewModel.address == '-' ? '' : _viewModel.address,
+    );
+    final cityCtrl = TextEditingController(
+      text: _viewModel.city == '-' ? '' : _viewModel.city,
+    );
+    final formKey = GlobalKey<FormState>();
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'Edit Profil',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+        ),
+        content: SingleChildScrollView(
+          child: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: nameCtrl,
+                  decoration: AppTheme.inputDecoration(
+                    hint: 'Nama lengkap',
+                    icon: Icons.person_outline,
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Nama tidak boleh kosong'
+                      : null,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: AppTheme.inputDecoration(
+                    hint: 'Email',
+                    icon: Icons.email_outlined,
+                  ),
+                  validator: (v) => (v == null || !v.contains('@'))
+                      ? 'Email tidak valid'
+                      : null,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: AppTheme.inputDecoration(
+                    hint: 'Nomor HP (opsional)',
+                    icon: Icons.phone_outlined,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: addressCtrl,
+                  decoration: AppTheme.inputDecoration(
+                    hint: 'Alamat (opsional)',
+                    icon: Icons.location_on_outlined,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: cityCtrl,
+                  decoration: AppTheme.inputDecoration(
+                    hint: 'Kota (opsional)',
+                    icon: Icons.location_city_outlined,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text(
+              'Batal',
+              style: TextStyle(color: AppTheme.textSecondary),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              if (formKey.currentState!.validate()) {
+                Navigator.pop(ctx, true);
+              }
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+
+    if (saved == true) {
+      try {
+        await _viewModel.updateProfile(
+          name: nameCtrl.text,
+          email: emailCtrl.text,
+          phone: phoneCtrl.text,
+          address: addressCtrl.text,
+          city: cityCtrl.text,
+        );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Profil berhasil diperbarui')),
+        );
+      } catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal memperbarui profil: $error'),
+            backgroundColor: AppTheme.danger,
+          ),
+        );
+      }
+    }
+
+    nameCtrl.dispose();
+    emailCtrl.dispose();
+    phoneCtrl.dispose();
+    addressCtrl.dispose();
+    cityCtrl.dispose();
+  }
+
   Future<void> _logout() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -49,7 +179,7 @@ class _ProfileViewState extends State<ProfileView> {
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
         ),
         content: const Text(
-          'Kamu harus login lagi untuk membuka task.',
+          'Sesi Anda akan diakhiri dan Anda harus login kembali.',
           style: TextStyle(color: AppTheme.textSecondary, fontSize: 13.5),
         ),
         actions: [
@@ -91,6 +221,11 @@ class _ProfileViewState extends State<ProfileView> {
             title: const Text('Profil'),
             actions: [
               IconButton(
+                tooltip: 'Edit Profil',
+                onPressed: _viewModel.loading ? null : _openEditProfileDialog,
+                icon: const Icon(Icons.edit_outlined),
+              ),
+              IconButton(
                 tooltip: 'Muat ulang',
                 onPressed: _viewModel.loading ? null : _init,
                 icon: const Icon(Icons.refresh_rounded),
@@ -114,16 +249,7 @@ class _ProfileViewState extends State<ProfileView> {
                           children: [
                             if (_viewModel.usingCache) _buildCacheNotice(),
                             _buildUserCard(),
-                            const SizedBox(height: 12),
-                            TaskStatsRow(
-                              total: _viewModel.totalCount,
-                              active: _viewModel.activeCount,
-                              done: _viewModel.doneCount,
-                              overdue: _viewModel.overdueCount,
-                            ),
-                            const SizedBox(height: 12),
-                            _buildProgressCard(),
-                            const SizedBox(height: 22),
+                            const SizedBox(height: 20),
                             const Text(
                               'Informasi Akun',
                               style: TextStyle(
@@ -135,15 +261,8 @@ class _ProfileViewState extends State<ProfileView> {
                             const SizedBox(height: 10),
                             _buildInfoTile(
                               Icons.person_outline,
-                              'Nama Lengkap',
-                              _viewModel.fullName,
-                            ),
-                            _buildInfoTile(
-                              Icons.alternate_email_rounded,
-                              'Username',
-                              _viewModel.username == '-'
-                                  ? '-'
-                                  : '@${_viewModel.username}',
+                              'Nama',
+                              _viewModel.name,
                             ),
                             _buildInfoTile(
                               Icons.email_outlined,
@@ -151,11 +270,38 @@ class _ProfileViewState extends State<ProfileView> {
                               _viewModel.email,
                             ),
                             _buildInfoTile(
+                              Icons.phone_outlined,
+                              'No. HP',
+                              _viewModel.phone,
+                            ),
+                            _buildInfoTile(
+                              Icons.location_on_outlined,
+                              'Alamat',
+                              _viewModel.address,
+                            ),
+                            _buildInfoTile(
+                              Icons.location_city_outlined,
+                              'Kota',
+                              _viewModel.city,
+                            ),
+                            _buildInfoTile(
                               Icons.verified_user_outlined,
                               'Role',
                               _viewModel.role,
                             ),
                             const SizedBox(height: 14),
+                            SizedBox(
+                              height: 48,
+                              width: double.infinity,
+                              child: ElevatedButton.icon(
+                                onPressed: _viewModel.saving
+                                    ? null
+                                    : _openEditProfileDialog,
+                                icon: const Icon(Icons.edit_outlined, size: 19),
+                                label: const Text('Edit Profil'),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
                             SizedBox(
                               height: 48,
                               width: double.infinity,
@@ -172,7 +318,7 @@ class _ProfileViewState extends State<ProfileView> {
                             const SizedBox(height: 18),
                             const Center(
                               child: Text(
-                                'TaskMate - Your Academic Task Partner',
+                                'Mola Store • Kelompok 6',
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: AppTheme.textMuted,
@@ -216,9 +362,9 @@ class _ProfileViewState extends State<ProfileView> {
 
   Widget _buildAvatar() {
     final initial =
-        _viewModel.fullName.isEmpty ? '?' : _viewModel.fullName[0].toUpperCase();
+        _viewModel.name.isEmpty ? '?' : _viewModel.name[0].toUpperCase();
 
-    if (_viewModel.imageUrl.isEmpty) {
+    if (_viewModel.avatarUrl.isEmpty) {
       return Container(
         width: 84,
         height: 84,
@@ -249,7 +395,7 @@ class _ProfileViewState extends State<ProfileView> {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(11),
         child: Image.network(
-          _viewModel.imageUrl,
+          _viewModel.avatarUrl,
           width: 84,
           height: 84,
           fit: BoxFit.cover,
@@ -281,7 +427,7 @@ class _ProfileViewState extends State<ProfileView> {
           _buildAvatar(),
           const SizedBox(height: 14),
           Text(
-            _viewModel.fullName,
+            _viewModel.name,
             textAlign: TextAlign.center,
             style: const TextStyle(
               color: AppTheme.textPrimary,
@@ -289,17 +435,6 @@ class _ProfileViewState extends State<ProfileView> {
               fontWeight: FontWeight.bold,
             ),
           ),
-          if (_viewModel.username != '-') ...[
-            const SizedBox(height: 2),
-            Text(
-              '@${_viewModel.username}',
-              style: const TextStyle(
-                color: AppTheme.navy,
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
           const SizedBox(height: 4),
           Text(
             _viewModel.email,
@@ -319,61 +454,6 @@ class _ProfileViewState extends State<ProfileView> {
                 fontWeight: FontWeight.w600,
                 color: Colors.white,
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildProgressCard() {
-    final pct = (_viewModel.progress * 100).round();
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: AppTheme.cardDecoration,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Pencapaian Tugas',
-                style: TextStyle(
-                  color: AppTheme.textSecondary,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              Text(
-                _viewModel.totalCount == 0 ? '0%' : '$pct%',
-                style: const TextStyle(
-                  color: AppTheme.navy,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            _viewModel.totalCount == 0
-                ? 'Belum ada task'
-                : '${_viewModel.doneCount} dari ${_viewModel.totalCount} task selesai',
-            style: const TextStyle(
-              color: AppTheme.textPrimary,
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              value: _viewModel.progress,
-              minHeight: 7,
-              backgroundColor: AppTheme.softSurface,
-              valueColor: const AlwaysStoppedAnimation(AppTheme.navy),
             ),
           ),
         ],
